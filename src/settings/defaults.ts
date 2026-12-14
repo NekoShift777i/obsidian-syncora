@@ -1,13 +1,14 @@
 import type { SyncoraSettings } from "./types";
+import { SYNC_INTERVAL, SETTINGS_SCHEMA_VERSION } from "./constants";
 
 export const DEFAULT_SETTINGS: SyncoraSettings = {
-    schemaVersion: 1,
+    schemaVersion: SETTINGS_SCHEMA_VERSION,
     connection: {
         serverUrl: ""
     },
     sync: {
         autoSync: false,
-        syncInterval: 300,
+        syncInterval: SYNC_INTERVAL.DEFAULT,
         syncOnStartup: false
     },
     encryption: {

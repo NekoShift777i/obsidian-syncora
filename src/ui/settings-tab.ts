@@ -1,5 +1,6 @@
 import { App, PluginSettingTab, Setting } from "obsidian";
 import type SyncoraPlugin from "../main";
+import { SYNC_INTERVAL } from "../settings/constants";
 
 export class SyncoraSettingTab extends PluginSettingTab {
     constructor(
@@ -66,7 +67,11 @@ export class SyncoraSettingTab extends PluginSettingTab {
             .setName("Интервал синхронизации")
             .setDesc("Период между автоматическими синхронизациями в минутах.")
             .addSlider(slider => slider
-                .setLimits(1, 60, 1)
+                .setLimits(
+                    SYNC_INTERVAL.MIN / 60,
+                    SYNC_INTERVAL.MAX / 60,
+                    SYNC_INTERVAL.STEP / 60
+                )
                 .setValue(settings.sync.syncInterval / 60)
                 .setDynamicTooltip()
                 .onChange(async value => {
