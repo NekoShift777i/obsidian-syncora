@@ -1,12 +1,16 @@
 import type { Plugin } from "obsidian";
 import type { SyncoraSettings } from "./types";
 import { DEFAULT_SETTINGS } from "./defaults";
+import type { Logger } from "../core/logger";
 
 export class SettingsManager {
     private settings: SyncoraSettings;
 
-    constructor(private readonly plugin: Plugin) {
-        this.settings = this.createDefaultSettings();
+    constructor(
+    private readonly plugin: Plugin,
+    private readonly logger: Logger
+    ) {
+    this.settings = this.createDefaultSettings();
     }
 
     private createDefaultSettings(): SyncoraSettings {
@@ -20,6 +24,7 @@ export class SettingsManager {
     }
 
     public async load(): Promise<void> {
+    try {
         const saved = await this.plugin.loadData();
         const defaults = this.createDefaultSettings();
 
@@ -42,10 +47,26 @@ export class SettingsManager {
                 ...saved?.advanced
             }
         };
+
+        this.logger.info("Настройки загружены.");
+        this.logger.debug("Загрузка настроек завершена.");
+    } catch (error) {
+        this.logger.error("Не удалось загрузить настройки.");
+
+        throw error;
+    }
     }
 
     public async save(): Promise<void> {
+    try {
         await this.plugin.saveData(this.settings);
+
+        this.logger.debug("Настройки сохранены.");
+    } catch (error) {
+        this.logger.error("Не удалось сохранить настройки.");
+
+        throw error;
+        }
     }
 
     public get(): SyncoraSettings {
@@ -53,7 +74,10 @@ export class SettingsManager {
     }
 
     public async reset(): Promise<void> {
-        this.settings = this.createDefaultSettings();
-        await this.save();
+    this.settings = this.createDefaultSettings();
+
+    await this.save();
+
+    this.logger.info("Настройки сброшены до значений по умолчанию.");
     }
 }
