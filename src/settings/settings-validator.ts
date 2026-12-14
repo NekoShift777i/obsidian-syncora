@@ -35,92 +35,92 @@ export class SettingsValidator {
     }
 
     public static validateConnection(
-    value: unknown,
-    logger: Logger
-): ConnectionSettings {
-    const defaults = DEFAULT_SETTINGS.connection;
+        value: unknown,
+        logger: Logger
+    ): ConnectionSettings {
+        const defaults = DEFAULT_SETTINGS.connection;
 
-    if (value === undefined) {
-        return { ...defaults };
+        if (value === undefined) {
+            return { ...defaults };
+        }
+
+        if (!this.isRecord(value)) {
+            logger.warn(
+                "Некорректная структура настроек подключения."
+            );
+
+            return { ...defaults };
+        }
+
+        const serverUrl = value.serverUrl;
+
+        if (serverUrl === undefined) {
+            return { ...defaults };
+        }
+
+        if (!this.isString(serverUrl)) {
+            logger.warn(
+                "Некорректное значение connection.serverUrl. Используется значение по умолчанию."
+            );
+
+            return { ...defaults };
+        }
+
+        return {
+            serverUrl
+        };
     }
-
-    if (!this.isRecord(value)) {
-        logger.warn(
-            "Некорректная структура настроек подключения."
-        );
-
-        return { ...defaults };
-    }
-
-    const serverUrl = value.serverUrl;
-
-    if (serverUrl === undefined) {
-        return { ...defaults };
-    }
-
-    if (!this.isString(serverUrl)) {
-        logger.warn(
-            "Некорректное значение connection.serverUrl. Используется значение по умолчанию."
-        );
-
-        return { ...defaults };
-    }
-
-    return {
-        serverUrl
-    };
-}
 
     public static validateSync(
-    value: unknown,
-    logger: Logger
-): SyncSettings {
-    const defaults = DEFAULT_SETTINGS.sync;
+        value: unknown,
+        logger: Logger
+    ): SyncSettings {
+        const defaults = DEFAULT_SETTINGS.sync;
 
-    if (value === undefined) {
-        return { ...defaults };
-    }
-
-    if (!this.isRecord(value)) {
-        logger.warn(
-            "Некорректная структура настроек синхронизации."
-        );
-
-        return { ...defaults };
-    }
-
-    const result: SyncSettings = { ...defaults };
-
-    if (value.autoSync !== undefined) {
-        if (this.isBoolean(value.autoSync)) {
-            result.autoSync = value.autoSync;
-        } else {
-            logger.warn(
-                "Некорректное значение sync.autoSync. Используется значение по умолчанию."
-            );
+        if (value === undefined) {
+            return { ...defaults };
         }
-    }
 
-    if (value.syncInterval !== undefined) {
-        if (this.isIntegerInRange(value.syncInterval, 60, 3600)) {
-            result.syncInterval = value.syncInterval;
-        } else {
+        if (!this.isRecord(value)) {
             logger.warn(
-                "Некорректное значение sync.syncInterval. Используется значение по умолчанию."
+                "Некорректная структура настроек синхронизации."
             );
-        }
-    }
 
-    if (value.syncOnStartup !== undefined) {
-        if (this.isBoolean(value.syncOnStartup)) {
-            result.syncOnStartup = value.syncOnStartup;
-        } else {
-            logger.warn(
-                "Некорректное значение sync.syncOnStartup. Используется значение по умолчанию."
-            );
+            return { ...defaults };
         }
-    }
 
-    return result;
-}
+        const result: SyncSettings = { ...defaults };
+
+        if (value.autoSync !== undefined) {
+            if (this.isBoolean(value.autoSync)) {
+                result.autoSync = value.autoSync;
+            } else {
+                logger.warn(
+                    "Некорректное значение sync.autoSync. Используется значение по умолчанию."
+                );
+            }
+        }
+
+        if (value.syncInterval !== undefined) {
+            if (this.isIntegerInRange(value.syncInterval, 60, 3600)) {
+                result.syncInterval = value.syncInterval;
+            } else {
+                logger.warn(
+                    "Некорректное значение sync.syncInterval. Используется значение по умолчанию."
+                );
+            }
+        }
+
+        if (value.syncOnStartup !== undefined) {
+            if (this.isBoolean(value.syncOnStartup)) {
+                result.syncOnStartup = value.syncOnStartup;
+            } else {
+                logger.warn(
+                    "Некорректное значение sync.syncOnStartup. Используется значение по умолчанию."
+                );
+            }
+        }
+
+        return result;
+    }
 }

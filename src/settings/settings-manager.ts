@@ -7,10 +7,10 @@ export class SettingsManager {
     private settings: SyncoraSettings;
 
     constructor(
-    private readonly plugin: Plugin,
-    private readonly logger: Logger
+        private readonly plugin: Plugin,
+        private readonly logger: Logger
     ) {
-    this.settings = this.createDefaultSettings();
+        this.settings = this.createDefaultSettings();
     }
 
     private createDefaultSettings(): SyncoraSettings {
@@ -24,48 +24,48 @@ export class SettingsManager {
     }
 
     public async load(): Promise<void> {
-    try {
-        const saved = await this.plugin.loadData();
-        const defaults = this.createDefaultSettings();
+        try {
+            const saved = await this.plugin.loadData();
+            const defaults = this.createDefaultSettings();
 
-        this.settings = {
-            schemaVersion: saved?.schemaVersion ?? defaults.schemaVersion,
-            connection: {
-                ...defaults.connection,
-                ...saved?.connection
-            },
-            sync: {
-                ...defaults.sync,
-                ...saved?.sync
-            },
-            encryption: {
-                ...defaults.encryption,
-                ...saved?.encryption
-            },
-            advanced: {
-                ...defaults.advanced,
-                ...saved?.advanced
-            }
-        };
+            this.settings = {
+                schemaVersion: saved?.schemaVersion ?? defaults.schemaVersion,
+                connection: {
+                    ...defaults.connection,
+                    ...saved?.connection
+                },
+                sync: {
+                    ...defaults.sync,
+                    ...saved?.sync
+                },
+                encryption: {
+                    ...defaults.encryption,
+                    ...saved?.encryption
+                },
+                advanced: {
+                    ...defaults.advanced,
+                    ...saved?.advanced
+                }
+            };
 
-        this.logger.info("Настройки загружены.");
-        this.logger.debug("Загрузка настроек завершена.");
-    } catch (error) {
-        this.logger.error("Не удалось загрузить настройки.");
+            this.logger.info("Настройки загружены.");
+            this.logger.debug("Загрузка настроек завершена.");
+        } catch (error) {
+            this.logger.error("Не удалось загрузить настройки.");
 
-        throw error;
-    }
+            throw error;
+        }
     }
 
     public async save(): Promise<void> {
-    try {
-        await this.plugin.saveData(this.settings);
+        try {
+            await this.plugin.saveData(this.settings);
 
-        this.logger.debug("Настройки сохранены.");
-    } catch (error) {
-        this.logger.error("Не удалось сохранить настройки.");
+            this.logger.debug("Настройки сохранены.");
+        } catch (error) {
+            this.logger.error("Не удалось сохранить настройки.");
 
-        throw error;
+            throw error;
         }
     }
 
@@ -74,10 +74,10 @@ export class SettingsManager {
     }
 
     public async reset(): Promise<void> {
-    this.settings = this.createDefaultSettings();
+        this.settings = this.createDefaultSettings();
 
-    await this.save();
+        await this.save();
 
-    this.logger.info("Настройки сброшены до значений по умолчанию.");
+        this.logger.info("Настройки сброшены до значений по умолчанию.");
     }
 }
