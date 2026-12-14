@@ -1,0 +1,10 @@
+{
+    "name": "Syncora",
+    "minAppVersion": "1.15.1",
+    "author": "@NekoShift777i",
+    "version": "0.1.0",
+    "description": "Self-hosted vault synchronization with optional end-to-end encryption and cross-device support",
+    "id": "syncora",
+    "isDesktopOnly": false,
+    "authorUrl": "https://github.com/NekoShift777i"
+}

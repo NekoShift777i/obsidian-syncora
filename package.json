@@ -1,0 +1,31 @@
+{
+  "name": "syncora",
+  "version": "0.1.0",
+  "description": "Self-hosted vault synchronization with optional end-to-end encryption and cross-device support",
+  "main": "main.js",
+  "private": true,
+  "type": "commonjs",
+  "scripts": {
+    "dev": "node esbuild.config.mjs",
+    "build": "tsc --noEmit && node esbuild.config.mjs --production",
+    "typecheck": "tsc --noEmit"
+  },
+  "keywords": [
+    "obsidian",
+    "obsidian-plugin",
+    "synchronization",
+    "self-hosted",
+    "encryption",
+    "cross-platform"
+  ],
+  "author": {
+    "name": "NekoShift777i",
+    "url": "https://github.com/NekoShift777i"
+  },
+  "license": "UNLICENSED",
+  "devDependencies": {
+    "esbuild": "^0.28.2",
+    "obsidian": "1.14.4",
+    "typescript": "^7.0.2"
+  }
+}
