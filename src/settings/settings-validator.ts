@@ -7,7 +7,8 @@ import type {
     SyncoraSettings
 } from "./types";
 import { DEFAULT_SETTINGS } from "./defaults";
-import { SYNC_INTERVAL, SETTINGS_SCHEMA_VERSION } from "./constants";
+import { SYNC_INTERVAL } from "./constants";
+import { SchemaVersion } from "./schema-version";
 
 export class SettingsValidator {
     private static isRecord(
@@ -39,41 +40,6 @@ export class SettingsValidator {
             && Number.isInteger(value)
             && value >= min
             && value <= max;
-    }
-
-    public static validateSchemaVersion(
-        value: unknown,
-        logger: Logger
-    ): number {
-        if (value === undefined) {
-            return SETTINGS_SCHEMA_VERSION;
-        }
-
-        if (
-            typeof value !== "number"
-            || !Number.isSafeInteger(value)
-            || value < 1
-        ) {
-            logger.error(
-                "Некорректная версия структуры настроек."
-            );
-
-            throw new Error(
-                "Некорректная версия структуры настроек Syncora."
-            );
-        }
-
-        if (value > SETTINGS_SCHEMA_VERSION) {
-            logger.error(
-                "Обнаружена более новая версия структуры настроек."
-            );
-
-            throw new Error(
-                "Версия структуры настроек не поддерживается текущей версией Syncora."
-            );
-        }
-
-        return value;
     }
 
     public static validateConnection(
@@ -262,7 +228,9 @@ export class SettingsValidator {
         logger: Logger
     ): SyncoraSettings {
         if (value === undefined || value === null) {
-            value = {};
+            value = {
+                schemaVersion: DEFAULT_SETTINGS.schemaVersion
+            };
         }
 
         if (!this.isRecord(value)) {
@@ -275,7 +243,7 @@ export class SettingsValidator {
             );
         }
 
-        const schemaVersion = this.validateSchemaVersion(
+        const schemaVersion = SchemaVersion.requireCurrent(
             value.schemaVersion,
             logger
         );

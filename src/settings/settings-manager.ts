@@ -3,15 +3,22 @@ import type { SyncoraSettings } from "./types";
 import { DEFAULT_SETTINGS } from "./defaults";
 import type { Logger } from "../core/logger";
 import { SettingsValidator } from "./settings-validator";
+import { SettingsMigrator } from "./settings-migrator";
+import { SettingsBackup } from "./settings-backup";
 
 export class SettingsManager {
     private settings: SyncoraSettings;
+    private readonly backup: SettingsBackup;
 
     constructor(
         private readonly plugin: Plugin,
         private readonly logger: Logger
     ) {
         this.settings = this.createDefaultSettings();
+        this.backup = new SettingsBackup(
+            plugin,
+            logger.child("SettingsBackup")
+        );
     }
 
     private createDefaultSettings(): SyncoraSettings {
@@ -28,10 +35,31 @@ export class SettingsManager {
         try {
             const saved: unknown = await this.plugin.loadData();
 
-            this.settings = SettingsValidator.validate(
+            const migration = SettingsMigrator.migrate(
                 saved,
                 this.logger
             );
+
+            const validated = SettingsValidator.validate(
+                migration.data,
+                this.logger
+            );
+
+            if (migration.migrated) {
+                await this.backup.create(
+                    saved,
+                    migration.fromVersion,
+                    migration.toVersion
+                );
+
+                await this.plugin.saveData(validated);
+
+                this.logger.info(
+                    `Миграция настроек с версии ${migration.fromVersion} на ${migration.toVersion} успешно завершена.`
+                );
+            }
+
+            this.settings = validated;
 
             this.logger.info("Настройки загружены.");
             this.logger.debug("Загрузка настроек завершена.");
