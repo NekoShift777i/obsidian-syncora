@@ -53,19 +53,42 @@ export class SyncoraSettingTab extends PluginSettingTab {
             .setHeading();
 
         new Setting(this.containerEl)
-            .setName("Автоматическая синхронизация")
-            .setDesc("Периодически синхронизировать хранилище с сервером.")
+            .setName("Синхронизация в реальном времени")
+            .setDesc("Синхронизировать изменения при их обнаружении. При включении отключает периодическую синхронизацию. Функция пока находится в разработке.")
+            .addToggle(toggle => toggle
+                .setValue(settings.sync.realtimeSync)
+                .onChange(async value => {
+                    settings.sync.realtimeSync = value;
+
+                    if (value) {
+                        settings.sync.autoSync = false;
+                    }
+
+                    await this.syncora.settingsManager.save();
+
+                    this.display();
+                }));
+
+        new Setting(this.containerEl)
+            .setName("Периодическая синхронизация")
+            .setDesc("Синхронизировать хранилище с сервером через заданные промежутки времени. При включении отключает синхронизацию в реальном времени.")
             .addToggle(toggle => toggle
                 .setValue(settings.sync.autoSync)
                 .onChange(async value => {
                     settings.sync.autoSync = value;
 
+                    if (value) {
+                        settings.sync.realtimeSync = false;
+                    }
+
                     await this.syncora.settingsManager.save();
+
+                    this.display();
                 }));
 
         new Setting(this.containerEl)
             .setName("Интервал синхронизации")
-            .setDesc("Период между автоматическими синхронизациями в минутах.")
+            .setDesc("Период между запланированными синхронизациями в минутах.")
             .addSlider(slider => slider
                 .setLimits(
                     SYNC_INTERVAL.MIN / 60,

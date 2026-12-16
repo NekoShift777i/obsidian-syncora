@@ -7,6 +7,7 @@ export const DEFAULT_SETTINGS: SyncoraSettings = {
         serverUrl: ""
     },
     sync: {
+        realtimeSync: false,
         autoSync: false,
         syncInterval: SYNC_INTERVAL.DEFAULT,
         syncOnStartup: false

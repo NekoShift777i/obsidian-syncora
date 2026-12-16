@@ -133,6 +133,16 @@ export class SettingsValidator {
 
         const result: SyncSettings = { ...defaults };
 
+        if (value.realtimeSync !== undefined) {
+            if (this.isBoolean(value.realtimeSync)) {
+                result.realtimeSync = value.realtimeSync;
+            } else {
+                logger.warn(
+                    "Некорректное значение sync.realtimeSync. Используется значение по умолчанию."
+                );
+            }
+        }
+
         if (value.autoSync !== undefined) {
             if (this.isBoolean(value.autoSync)) {
                 result.autoSync = value.autoSync;
@@ -168,6 +178,14 @@ export class SettingsValidator {
                     "Некорректное значение sync.syncOnStartup. Используется значение по умолчанию."
                 );
             }
+        }
+
+        if (result.realtimeSync && result.autoSync) {
+            result.autoSync = false;
+
+            logger.warn(
+                "Одновременно включены два режима автоматической синхронизации. Периодическая синхронизация отключена."
+            );
         }
 
         return result;

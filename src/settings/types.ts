@@ -3,6 +3,7 @@ export interface ConnectionSettings {
 }
 
 export interface SyncSettings {
+    realtimeSync: boolean;
     autoSync: boolean;
     syncInterval: number;
     syncOnStartup: boolean;
