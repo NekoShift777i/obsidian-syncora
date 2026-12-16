@@ -2,6 +2,7 @@ import type { Plugin } from "obsidian";
 import type { SyncoraSettings } from "./types";
 import { DEFAULT_SETTINGS } from "./defaults";
 import type { Logger } from "../core/logger";
+import { SettingsValidator } from "./settings-validator";
 
 export class SettingsManager {
     private settings: SyncoraSettings;
@@ -25,28 +26,12 @@ export class SettingsManager {
 
     public async load(): Promise<void> {
         try {
-            const saved = await this.plugin.loadData();
-            const defaults = this.createDefaultSettings();
+            const saved: unknown = await this.plugin.loadData();
 
-            this.settings = {
-                schemaVersion: saved?.schemaVersion ?? defaults.schemaVersion,
-                connection: {
-                    ...defaults.connection,
-                    ...saved?.connection
-                },
-                sync: {
-                    ...defaults.sync,
-                    ...saved?.sync
-                },
-                encryption: {
-                    ...defaults.encryption,
-                    ...saved?.encryption
-                },
-                advanced: {
-                    ...defaults.advanced,
-                    ...saved?.advanced
-                }
-            };
+            this.settings = SettingsValidator.validate(
+                saved,
+                this.logger
+            );
 
             this.logger.info("Настройки загружены.");
             this.logger.debug("Загрузка настроек завершена.");
