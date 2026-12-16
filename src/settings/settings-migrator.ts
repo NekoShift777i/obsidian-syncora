@@ -17,43 +17,6 @@ export class SettingsMigrator {
             && !Array.isArray(value);
     }
 
-    private static resolveSchemaVersion(
-        data: MigrationData,
-        logger: Logger
-    ): number {
-        const version = data.schemaVersion;
-
-        if (version === undefined) {
-            return 1;
-        }
-
-        if (
-            typeof version !== "number"
-            || !Number.isSafeInteger(version)
-            || version < 1
-        ) {
-            logger.error(
-                "Некорректная исходная версия структуры настроек."
-            );
-
-            throw new Error(
-                "Не удалось определить исходную версию структуры настроек Syncora."
-            );
-        }
-
-        if (version > SETTINGS_SCHEMA_VERSION) {
-            logger.error(
-                "Миграция настроек более новой версии не поддерживается."
-            );
-
-            throw new Error(
-                "Исходная версия структуры настроек новее поддерживаемой."
-            );
-        }
-
-        return version;
-    }
-
     private static findMigration(
         fromVersion: number,
         logger: Logger

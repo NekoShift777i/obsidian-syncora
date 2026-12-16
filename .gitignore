@@ -26,3 +26,6 @@ Desktop.ini
 
 # Тестовые хранилища Obsidian
 test-vaults/
+
+# Архивы состояния проекта
+archive/
