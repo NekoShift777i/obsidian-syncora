@@ -4,7 +4,8 @@ import type {
     SyncSettings,
     EncryptionSettings,
     AdvancedSettings,
-    SyncoraSettings
+    SyncoraSettings,
+    SettingsValidationMode
 } from "./types";
 import { DEFAULT_SETTINGS } from "./defaults";
 import { SYNC_INTERVAL } from "./constants";
@@ -42,19 +43,46 @@ export class SettingsValidator {
             && value <= max;
     }
 
+    private static handleInvalid(
+        message: string,
+        mode: SettingsValidationMode,
+        logger: Logger
+    ): void {
+        if (mode === "strict") {
+            logger.error(message);
+
+            throw new Error(message);
+        }
+
+        logger.warn(
+            `${message} Используется значение по умолчанию.`
+        );
+    }
+
     public static validateConnection(
         value: unknown,
-        logger: Logger
+        logger: Logger,
+        mode: SettingsValidationMode = "recover"
     ): ConnectionSettings {
         const defaults = DEFAULT_SETTINGS.connection;
 
         if (value === undefined) {
+            if (mode === "strict") {
+                this.handleInvalid(
+                    "Отсутствует группа настроек подключения.",
+                    mode,
+                    logger
+                );
+            }
+
             return { ...defaults };
         }
 
         if (!this.isRecord(value)) {
-            logger.warn(
-                "Некорректная структура настроек подключения."
+            this.handleInvalid(
+                "Некорректная структура настроек подключения.",
+                mode,
+                logger
             );
 
             return { ...defaults };
@@ -63,12 +91,22 @@ export class SettingsValidator {
         const serverUrl = value.serverUrl;
 
         if (serverUrl === undefined) {
+            if (mode === "strict") {
+                this.handleInvalid(
+                    "Отсутствует параметр connection.serverUrl.",
+                    mode,
+                    logger
+                );
+            }
+
             return { ...defaults };
         }
 
         if (!this.isString(serverUrl)) {
-            logger.warn(
-                "Некорректное значение connection.serverUrl. Используется значение по умолчанию."
+            this.handleInvalid(
+                "Некорректное значение connection.serverUrl.",
+                mode,
+                logger
             );
 
             return { ...defaults };
@@ -81,17 +119,28 @@ export class SettingsValidator {
 
     public static validateSync(
         value: unknown,
-        logger: Logger
+        logger: Logger,
+        mode: SettingsValidationMode = "recover"
     ): SyncSettings {
         const defaults = DEFAULT_SETTINGS.sync;
 
         if (value === undefined) {
+            if (mode === "strict") {
+                this.handleInvalid(
+                    "Отсутствует группа настроек синхронизации.",
+                    mode,
+                    logger
+                );
+            }
+
             return { ...defaults };
         }
 
         if (!this.isRecord(value)) {
-            logger.warn(
-                "Некорректная структура настроек синхронизации."
+            this.handleInvalid(
+                "Некорректная структура настроек синхронизации.",
+                mode,
+                logger
             );
 
             return { ...defaults };
@@ -99,58 +148,81 @@ export class SettingsValidator {
 
         const result: SyncSettings = { ...defaults };
 
-        if (value.realtimeSync !== undefined) {
-            if (this.isBoolean(value.realtimeSync)) {
-                result.realtimeSync = value.realtimeSync;
-            } else {
-                logger.warn(
-                    "Некорректное значение sync.realtimeSync. Используется значение по умолчанию."
-                );
-            }
+        if (this.isBoolean(value.realtimeSync)) {
+            result.realtimeSync = value.realtimeSync;
+        } else if (
+            value.realtimeSync !== undefined
+            || mode === "strict"
+        ) {
+            this.handleInvalid(
+                "Некорректное или отсутствующее значение sync.realtimeSync.",
+                mode,
+                logger
+            );
         }
 
-        if (value.autoSync !== undefined) {
-            if (this.isBoolean(value.autoSync)) {
-                result.autoSync = value.autoSync;
-            } else {
-                logger.warn(
-                    "Некорректное значение sync.autoSync. Используется значение по умолчанию."
-                );
-            }
+        if (this.isBoolean(value.autoSync)) {
+            result.autoSync = value.autoSync;
+        } else if (
+            value.autoSync !== undefined
+            || mode === "strict"
+        ) {
+            this.handleInvalid(
+                "Некорректное или отсутствующее значение sync.autoSync.",
+                mode,
+                logger
+            );
         }
 
-        if (value.syncInterval !== undefined) {
-            if (
-                this.isIntegerInRange(
-                    value.syncInterval,
-                    SYNC_INTERVAL.MIN,
-                    SYNC_INTERVAL.MAX
-                )
-                && (value.syncInterval - SYNC_INTERVAL.MIN) % SYNC_INTERVAL.STEP === 0
-            ) {
-                result.syncInterval = value.syncInterval;
-            } else {
-                logger.warn(
-                    "Некорректное значение sync.syncInterval. Используется значение по умолчанию."
-                );
-            }
+        if (
+            this.isIntegerInRange(
+                value.syncInterval,
+                SYNC_INTERVAL.MIN,
+                SYNC_INTERVAL.MAX
+            )
+            && (value.syncInterval - SYNC_INTERVAL.MIN) % SYNC_INTERVAL.STEP === 0
+        ) {
+            result.syncInterval = value.syncInterval;
+        } else if (
+            value.syncInterval !== undefined
+            || mode === "strict"
+        ) {
+            this.handleInvalid(
+                "Некорректное или отсутствующее значение sync.syncInterval.",
+                mode,
+                logger
+            );
         }
 
-        if (value.syncOnStartup !== undefined) {
-            if (this.isBoolean(value.syncOnStartup)) {
-                result.syncOnStartup = value.syncOnStartup;
-            } else {
-                logger.warn(
-                    "Некорректное значение sync.syncOnStartup. Используется значение по умолчанию."
-                );
-            }
+        if (this.isBoolean(value.syncOnStartup)) {
+            result.syncOnStartup = value.syncOnStartup;
+        } else if (
+            value.syncOnStartup !== undefined
+            || mode === "strict"
+        ) {
+            this.handleInvalid(
+                "Некорректное или отсутствующее значение sync.syncOnStartup.",
+                mode,
+                logger
+            );
         }
 
         if (result.realtimeSync && result.autoSync) {
+            const message =
+                "Одновременно включены два режима автоматической синхронизации.";
+
+            if (mode === "strict") {
+                this.handleInvalid(
+                    message,
+                    mode,
+                    logger
+                );
+            }
+
             result.autoSync = false;
 
             logger.warn(
-                "Одновременно включены два режима автоматической синхронизации. Периодическая синхронизация отключена."
+                `${message} Периодическая синхронизация отключена.`
             );
         }
 
@@ -159,17 +231,28 @@ export class SettingsValidator {
 
     public static validateEncryption(
         value: unknown,
-        logger: Logger
+        logger: Logger,
+        mode: SettingsValidationMode = "recover"
     ): EncryptionSettings {
         const defaults = DEFAULT_SETTINGS.encryption;
 
         if (value === undefined) {
+            if (mode === "strict") {
+                this.handleInvalid(
+                    "Отсутствует группа настроек шифрования.",
+                    mode,
+                    logger
+                );
+            }
+
             return { ...defaults };
         }
 
         if (!this.isRecord(value)) {
-            logger.warn(
-                "Некорректная структура настроек шифрования."
+            this.handleInvalid(
+                "Некорректная структура настроек шифрования.",
+                mode,
+                logger
             );
 
             return { ...defaults };
@@ -177,14 +260,17 @@ export class SettingsValidator {
 
         const result: EncryptionSettings = { ...defaults };
 
-        if (value.enabled !== undefined) {
-            if (this.isBoolean(value.enabled)) {
-                result.enabled = value.enabled;
-            } else {
-                logger.warn(
-                    "Некорректное значение encryption.enabled. Используется значение по умолчанию."
-                );
-            }
+        if (this.isBoolean(value.enabled)) {
+            result.enabled = value.enabled;
+        } else if (
+            value.enabled !== undefined
+            || mode === "strict"
+        ) {
+            this.handleInvalid(
+                "Некорректное или отсутствующее значение encryption.enabled.",
+                mode,
+                logger
+            );
         }
 
         return result;
@@ -192,17 +278,28 @@ export class SettingsValidator {
 
     public static validateAdvanced(
         value: unknown,
-        logger: Logger
+        logger: Logger,
+        mode: SettingsValidationMode = "recover"
     ): AdvancedSettings {
         const defaults = DEFAULT_SETTINGS.advanced;
 
         if (value === undefined) {
+            if (mode === "strict") {
+                this.handleInvalid(
+                    "Отсутствует группа дополнительных настроек.",
+                    mode,
+                    logger
+                );
+            }
+
             return { ...defaults };
         }
 
         if (!this.isRecord(value)) {
-            logger.warn(
-                "Некорректная структура дополнительных настроек."
+            this.handleInvalid(
+                "Некорректная структура дополнительных настроек.",
+                mode,
+                logger
             );
 
             return { ...defaults };
@@ -210,14 +307,17 @@ export class SettingsValidator {
 
         const result: AdvancedSettings = { ...defaults };
 
-        if (value.debugMode !== undefined) {
-            if (this.isBoolean(value.debugMode)) {
-                result.debugMode = value.debugMode;
-            } else {
-                logger.warn(
-                    "Некорректное значение advanced.debugMode. Используется значение по умолчанию."
-                );
-            }
+        if (this.isBoolean(value.debugMode)) {
+            result.debugMode = value.debugMode;
+        } else if (
+            value.debugMode !== undefined
+            || mode === "strict"
+        ) {
+            this.handleInvalid(
+                "Некорректное или отсутствующее значение advanced.debugMode.",
+                mode,
+                logger
+            );
         }
 
         return result;
@@ -225,9 +325,18 @@ export class SettingsValidator {
 
     public static validate(
         value: unknown,
-        logger: Logger
+        logger: Logger,
+        mode: SettingsValidationMode = "recover"
     ): SyncoraSettings {
         if (value === undefined || value === null) {
+            if (mode === "strict") {
+                this.handleInvalid(
+                    "Отсутствует структура настроек.",
+                    mode,
+                    logger
+                );
+            }
+
             value = {
                 schemaVersion: DEFAULT_SETTINGS.schemaVersion
             };
@@ -243,6 +352,17 @@ export class SettingsValidator {
             );
         }
 
+        if (
+            mode === "strict"
+            && value.schemaVersion === undefined
+        ) {
+            this.handleInvalid(
+                "Отсутствует версия структуры настроек.",
+                mode,
+                logger
+            );
+        }
+
         const schemaVersion = SchemaVersion.requireCurrent(
             value.schemaVersion,
             logger
@@ -252,19 +372,23 @@ export class SettingsValidator {
             schemaVersion,
             connection: this.validateConnection(
                 value.connection,
-                logger
+                logger,
+                mode
             ),
             sync: this.validateSync(
                 value.sync,
-                logger
+                logger,
+                mode
             ),
             encryption: this.validateEncryption(
                 value.encryption,
-                logger
+                logger,
+                mode
             ),
             advanced: this.validateAdvanced(
                 value.advanced,
-                logger
+                logger,
+                mode
             )
         };
     }

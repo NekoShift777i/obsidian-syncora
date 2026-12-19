@@ -24,3 +24,5 @@ export interface SyncoraSettings {
     encryption: EncryptionSettings;
     advanced: AdvancedSettings;
 }
+
+export type SettingsValidationMode = "recover" | "strict";

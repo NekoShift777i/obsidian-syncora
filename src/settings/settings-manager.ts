@@ -42,7 +42,8 @@ export class SettingsManager {
 
             const validated = SettingsValidator.validate(
                 migration.data,
-                this.logger
+                this.logger,
+                "strict"
             );
 
             if (migration.migrated) {
