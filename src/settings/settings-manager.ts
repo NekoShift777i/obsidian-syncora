@@ -21,15 +21,23 @@ export class SettingsManager {
         );
     }
 
-    private createDefaultSettings(): SyncoraSettings {
+    private cloneSettings(
+        settings: SyncoraSettings
+    ): SyncoraSettings {
         return {
-            schemaVersion: DEFAULT_SETTINGS.schemaVersion,
-            connection: { ...DEFAULT_SETTINGS.connection },
-            sync: { ...DEFAULT_SETTINGS.sync },
-            encryption: { ...DEFAULT_SETTINGS.encryption },
-            advanced: { ...DEFAULT_SETTINGS.advanced }
+            schemaVersion: settings.schemaVersion,
+            connection: { ...settings.connection },
+            sync: { ...settings.sync },
+            encryption: { ...settings.encryption },
+            advanced: { ...settings.advanced }
         };
     }
+
+    private createDefaultSettings(): SyncoraSettings {
+        return this.cloneSettings(DEFAULT_SETTINGS);
+    }
+
+    private operationQueue: Promise<void> = Promise.resolve();
 
     private async readSavedSettings(): Promise<unknown> {
         const adapter = this.plugin.app.vault.adapter;
@@ -102,6 +110,99 @@ export class SettingsManager {
         }
     }
 
+    private enqueueOperation<T>(
+        operation: () => Promise<T>
+    ): Promise<T> {
+        const result = this.operationQueue.then(operation);
+
+        this.operationQueue = result.then(
+            () => undefined,
+            () => undefined
+        );
+
+        return result;
+    }
+
+    private updateSettings(
+        update: (settings: SyncoraSettings) => void
+    ): Promise<void> {
+        return this.enqueueOperation(async () => {
+            const draft = this.cloneSettings(this.settings);
+
+            update(draft);
+
+            const validated = SettingsValidator.validate(
+                draft,
+                this.logger,
+                "strict"
+            );
+
+            try {
+                await this.plugin.saveData(validated);
+            } catch (error) {
+                this.logger.error(
+                    "Не удалось сохранить настройки."
+                );
+
+                throw error;
+            }
+
+            this.settings = validated;
+
+            this.logger.debug("Настройки сохранены.");
+        });
+    }
+
+    public setServerUrl(value: string): Promise<void> {
+        return this.updateSettings(settings => {
+            settings.connection.serverUrl = value.trim();
+        });
+    }
+
+    public setRealtimeSync(value: boolean): Promise<void> {
+        return this.updateSettings(settings => {
+            settings.sync.realtimeSync = value;
+
+            if (value) {
+                settings.sync.autoSync = false;
+            }
+        });
+    }
+
+    public setAutoSync(value: boolean): Promise<void> {
+        return this.updateSettings(settings => {
+            settings.sync.autoSync = value;
+
+            if (value) {
+                settings.sync.realtimeSync = false;
+            }
+        });
+    }
+
+    public setSyncInterval(value: number): Promise<void> {
+        return this.updateSettings(settings => {
+            settings.sync.syncInterval = value;
+        });
+    }
+
+    public setSyncOnStartup(value: boolean): Promise<void> {
+        return this.updateSettings(settings => {
+            settings.sync.syncOnStartup = value;
+        });
+    }
+
+    public setEncryptionEnabled(value: boolean): Promise<void> {
+        return this.updateSettings(settings => {
+            settings.encryption.enabled = value;
+        });
+    }
+
+    public setDebugMode(value: boolean): Promise<void> {
+        return this.updateSettings(settings => {
+            settings.advanced.debugMode = value;
+        });
+    }
+
     public async save(): Promise<void> {
         try {
             await this.plugin.saveData(this.settings);
@@ -119,10 +220,15 @@ export class SettingsManager {
     }
 
     public async reset(): Promise<void> {
-        this.settings = this.createDefaultSettings();
+        await this.updateSettings(settings => {
+            Object.assign(
+                settings,
+                this.createDefaultSettings()
+            );
+        });
 
-        await this.save();
-
-        this.logger.info("Настройки сброшены до значений по умолчанию.");
+        this.logger.info(
+            "Настройки сброшены до значений по умолчанию."
+        );
     }
 }

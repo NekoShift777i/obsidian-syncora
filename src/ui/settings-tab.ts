@@ -39,9 +39,7 @@ export class SyncoraSettingTab extends PluginSettingTab {
                 .setPlaceholder("https://sync.example.com")
                 .setValue(settings.connection.serverUrl)
                 .onChange(async value => {
-                    settings.connection.serverUrl = value.trim();
-
-                    await this.syncora.settingsManager.save();
+                    await this.syncora.settingsManager.setServerUrl(value);
                 }));
     }
 
@@ -58,13 +56,7 @@ export class SyncoraSettingTab extends PluginSettingTab {
             .addToggle(toggle => toggle
                 .setValue(settings.sync.realtimeSync)
                 .onChange(async value => {
-                    settings.sync.realtimeSync = value;
-
-                    if (value) {
-                        settings.sync.autoSync = false;
-                    }
-
-                    await this.syncora.settingsManager.save();
+                    await this.syncora.settingsManager.setRealtimeSync(value);
 
                     this.display();
                 }));
@@ -75,13 +67,7 @@ export class SyncoraSettingTab extends PluginSettingTab {
             .addToggle(toggle => toggle
                 .setValue(settings.sync.autoSync)
                 .onChange(async value => {
-                    settings.sync.autoSync = value;
-
-                    if (value) {
-                        settings.sync.realtimeSync = false;
-                    }
-
-                    await this.syncora.settingsManager.save();
+                    await this.syncora.settingsManager.setAutoSync(value);
 
                     this.display();
                 }));
@@ -98,9 +84,7 @@ export class SyncoraSettingTab extends PluginSettingTab {
                 .setValue(settings.sync.syncInterval / 60)
                 .setDynamicTooltip()
                 .onChange(async value => {
-                    settings.sync.syncInterval = value * 60;
-
-                    await this.syncora.settingsManager.save();
+                    await this.syncora.settingsManager.setSyncInterval(value * 60);
                 }));
 
         new Setting(this.containerEl)
@@ -109,9 +93,7 @@ export class SyncoraSettingTab extends PluginSettingTab {
             .addToggle(toggle => toggle
                 .setValue(settings.sync.syncOnStartup)
                 .onChange(async value => {
-                    settings.sync.syncOnStartup = value;
-
-                    await this.syncora.settingsManager.save();
+                    await this.syncora.settingsManager.setSyncOnStartup(value);
                 }));
     }
 
@@ -128,9 +110,7 @@ export class SyncoraSettingTab extends PluginSettingTab {
             .addToggle(toggle => toggle
                 .setValue(settings.encryption.enabled)
                 .onChange(async value => {
-                    settings.encryption.enabled = value;
-
-                    await this.syncora.settingsManager.save();
+                    await this.syncora.settingsManager.setEncryptionEnabled(value);
                 }));
     }
 
@@ -147,9 +127,7 @@ export class SyncoraSettingTab extends PluginSettingTab {
             .addToggle(toggle => toggle
                 .setValue(settings.advanced.debugMode)
                 .onChange(async value => {
-                    settings.advanced.debugMode = value;
-
-                    await this.syncora.settingsManager.save();
+                    await this.syncora.settingsManager.setDebugMode(value);
                 }));
     }
 }
