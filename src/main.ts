@@ -6,6 +6,7 @@ import { SyncoraSettingTab } from "./ui/settings-tab";
 export default class SyncoraPlugin extends Plugin {
     public settingsManager!: SettingsManager;
     public logger!: Logger;
+    private settingsTab?: SyncoraSettingTab;
 
     async onload(): Promise<void> {
         this.logger = new Logger(
@@ -20,12 +21,20 @@ export default class SyncoraPlugin extends Plugin {
 
         await this.settingsManager.load();
 
-        this.addSettingTab(new SyncoraSettingTab(this.app, this));
+        this.settingsTab = new SyncoraSettingTab(this.app, this);
+
+        this.addSettingTab(this.settingsTab);
 
         this.logger.info("Расширение загружено.");
     }
 
     onunload(): void {
+        this.settingsTab?.prepareForUnload();
+
+        this.settingsTab = undefined;
+
+        this.settingsManager?.prepareForUnload();
+
         this.logger.info("Расширение выгружено.");
     }
 }

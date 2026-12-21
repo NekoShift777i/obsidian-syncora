@@ -1,4 +1,4 @@
-import { normalizePath, type Plugin } from "obsidian";
+import { normalizePath, type App, type Plugin } from "obsidian";
 import type { SyncoraSettings } from "./types";
 import { DEFAULT_SETTINGS } from "./defaults";
 import type { Logger } from "../core/logger";
@@ -6,10 +6,19 @@ import { SettingsValidator } from "./settings-validator";
 import { SettingsMigrator } from "./settings-migrator";
 import { SettingsBackup } from "./settings-backup";
 
+const PENDING_SETTINGS_OPERATIONS = Symbol.for(
+    "syncora.pendingSettingsOperations"
+);
+
+type SyncoraApp = App & {
+    [PENDING_SETTINGS_OPERATIONS]?: Promise<void>;
+};
+
 export class SettingsManager {
     private settings: SyncoraSettings;
     private readonly backup: SettingsBackup;
     private operationQueue: Promise<void> = Promise.resolve();
+    private acceptingUpdates = true;
 
     constructor(
         private readonly plugin: Plugin,
@@ -105,6 +114,12 @@ export class SettingsManager {
 
     public async load(): Promise<void> {
         try {
+            const app = this.plugin.app as SyncoraApp;
+            const pending = app[PENDING_SETTINGS_OPERATIONS];
+
+            if (pending) {
+                await pending;
+            }
             const saved: unknown = await this.readSavedSettings();
 
             const migration = SettingsMigrator.migrate(
@@ -156,6 +171,25 @@ export class SettingsManager {
         return result;
     }
 
+    public prepareForUnload(): void {
+        this.acceptingUpdates = false;
+
+        const app = this.plugin.app as SyncoraApp;
+
+        const pending = Promise.all([
+            app[PENDING_SETTINGS_OPERATIONS],
+            this.waitForPendingOperations()
+        ]).then(() => undefined);
+
+        app[PENDING_SETTINGS_OPERATIONS] = pending;
+
+        void pending.then(() => {
+            if (app[PENDING_SETTINGS_OPERATIONS] === pending) {
+                delete app[PENDING_SETTINGS_OPERATIONS];
+            }
+        });
+    }
+
     public async waitForPendingOperations(): Promise<void> {
         let queue: Promise<void>;
 
@@ -169,6 +203,11 @@ export class SettingsManager {
     private updateSettings(
         update: (settings: SyncoraSettings) => void
     ): Promise<void> {
+        if (!this.acceptingUpdates) {
+            return Promise.reject(
+                new Error("Менеджер настроек завершает работу.")
+            );
+        }
         return this.enqueueOperation(async () => {
             const draft = this.cloneSettings(this.settings);
 

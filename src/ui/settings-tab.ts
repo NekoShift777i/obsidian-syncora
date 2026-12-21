@@ -2,9 +2,15 @@ import { App, Notice, PluginSettingTab, Setting, ToggleComponent } from "obsidia
 import type SyncoraPlugin from "../main";
 import { SYNC_INTERVAL } from "../settings/constants";
 
+const SETTINGS_SAVE_DELAY = {
+    SERVER_URL: 1500,
+    SYNC_INTERVAL: 1000
+} as const;
+
 export class SyncoraSettingTab extends PluginSettingTab {
     private displayRevision = 0;
     private lastSaveErrorNoticeAt = -Infinity;
+    private readonly pendingChanges = new Set<() => void>();
 
     constructor(
         app: App,
@@ -60,7 +66,9 @@ export class SyncoraSettingTab extends PluginSettingTab {
                     value => this.syncora.settingsManager.setServerUrl(value),
                     () => text.setValue(
                         this.syncora.settingsManager.get().connection.serverUrl
-                    )
+                    ),
+                    undefined,
+                    SETTINGS_SAVE_DELAY.SERVER_URL
                 )));
     }
 
@@ -147,7 +155,9 @@ export class SyncoraSettingTab extends PluginSettingTab {
                     value => this.syncora.settingsManager.setSyncInterval(value * 60),
                     () => slider.setValue(
                         this.syncora.settingsManager.get().sync.syncInterval / 60
-                    )
+                    ),
+                    undefined,
+                    SETTINGS_SAVE_DELAY.SYNC_INTERVAL
                 )));
 
         new Setting(this.containerEl)
@@ -204,6 +214,8 @@ export class SyncoraSettingTab extends PluginSettingTab {
     }
 
     hide(): void {
+        this.flushPendingChanges();
+
         this.displayRevision++;
 
         super.hide();
@@ -212,14 +224,23 @@ export class SyncoraSettingTab extends PluginSettingTab {
     private createChangeHandler<T>(
         save: (value: T) => Promise<void>,
         restore: () => void,
-        onSuccess?: () => void
-    ): (value: T) => Promise<void> {
+        onSuccess?: () => void,
+        delayMs = 0
+    ): (value: T) => void {
         const displayRevision = this.displayRevision;
+
         let changeRevision = 0;
+        let timer: ReturnType<typeof setTimeout> | undefined;
 
-        return async value => {
-            const revision = ++changeRevision;
+        let pending: {
+            value: T;
+            revision: number;
+        } | undefined;
 
+        const apply = async (
+            value: T,
+            revision: number
+        ): Promise<void> => {
             try {
                 await save(value);
             } catch {
@@ -242,6 +263,47 @@ export class SyncoraSettingTab extends PluginSettingTab {
                 onSuccess?.();
             }
         };
+
+        const flush = (): void => {
+            if (timer !== undefined) {
+                clearTimeout(timer);
+
+                timer = undefined;
+            }
+
+            const change = pending;
+
+            pending = undefined;
+
+            this.pendingChanges.delete(flush);
+
+            if (change) {
+                void apply(change.value, change.revision);
+            }
+        };
+
+        return value => {
+            const revision = ++changeRevision;
+
+            if (delayMs <= 0) {
+                void apply(value, revision);
+
+                return;
+            }
+
+            pending = {
+                value,
+                revision
+            };
+
+            if (timer !== undefined) {
+                clearTimeout(timer);
+            }
+
+            this.pendingChanges.add(flush);
+
+            timer = setTimeout(flush, delayMs);
+        };
     }
 
     private showSaveError(): void {
@@ -257,5 +319,17 @@ export class SyncoraSettingTab extends PluginSettingTab {
             "Syncora: не удалось сохранить настройки.",
             5000
         );
+    }
+
+    private flushPendingChanges(): void {
+        for (const flush of [...this.pendingChanges]) {
+            flush();
+        }
+    }
+
+    public prepareForUnload(): void {
+        this.flushPendingChanges();
+
+        this.displayRevision++;
     }
 }
