@@ -14,19 +14,33 @@ export class SyncoraSettingTab extends PluginSettingTab {
     }
 
     display(): void {
-        this.displayRevision++;
+        const revision = ++this.displayRevision;
         const { containerEl } = this;
 
         containerEl.empty();
 
         containerEl.createEl("p", {
-            text: "Настройки синхронизации хранилища."
+            text: "Загрузка настроек..."
         });
 
-        this.displayConnectionSettings();
-        this.displaySyncSettings();
-        this.displayEncryptionSettings();
-        this.displayAdvancedSettings();
+        void this.syncora.settingsManager
+            .waitForPendingOperations()
+            .then(() => {
+                if (revision !== this.displayRevision) {
+                    return;
+                }
+
+                containerEl.empty();
+
+                containerEl.createEl("p", {
+                    text: "Настройки синхронизации хранилища."
+                });
+
+                this.displayConnectionSettings();
+                this.displaySyncSettings();
+                this.displayEncryptionSettings();
+                this.displayAdvancedSettings();
+            });
     }
 
     private displayConnectionSettings(): void {

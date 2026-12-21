@@ -75,7 +75,7 @@ export class SettingsManager {
 
     private async writeSavedSettings(
         settings: SyncoraSettings
-    ): Promise<void> {
+    ): Promise<boolean> {
         const adapter = this.plugin.app.vault.adapter;
         const path = this.getSettingsPath();
 
@@ -88,8 +88,19 @@ export class SettingsManager {
         }
 
         const content = JSON.stringify(settings, null, 4);
+        const currentContent = JSON.stringify(this.settings, null, 4);
+
+        if (stat?.type === "file" && content === currentContent) {
+            const savedContent = await adapter.read(path);
+
+            if (savedContent === content) {
+                return false;
+            }
+        }
 
         await adapter.write(path, content);
+
+        return true;
     }
 
     public async load(): Promise<void> {
@@ -145,6 +156,16 @@ export class SettingsManager {
         return result;
     }
 
+    public async waitForPendingOperations(): Promise<void> {
+        let queue: Promise<void>;
+
+        do {
+            queue = this.operationQueue;
+
+            await queue;
+        } while (queue !== this.operationQueue);
+    }
+
     private updateSettings(
         update: (settings: SyncoraSettings) => void
     ): Promise<void> {
@@ -159,8 +180,10 @@ export class SettingsManager {
                 "strict"
             );
 
+            let written: boolean;
+
             try {
-                await this.writeSavedSettings(validated);
+                written = await this.writeSavedSettings(validated);
             } catch (error) {
                 this.logger.error(
                     "Не удалось сохранить настройки."
@@ -171,7 +194,11 @@ export class SettingsManager {
 
             this.settings = validated;
 
-            this.logger.debug("Настройки сохранены.");
+            this.logger.debug(
+                written
+                    ? "Настройки сохранены."
+                    : "Настройки не изменились. Запись пропущена."
+            );
         });
     }
 
