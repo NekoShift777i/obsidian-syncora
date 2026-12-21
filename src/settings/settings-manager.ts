@@ -1,4 +1,4 @@
-import type { Plugin } from "obsidian";
+import { normalizePath, type Plugin } from "obsidian";
 import type { SyncoraSettings } from "./types";
 import { DEFAULT_SETTINGS } from "./defaults";
 import type { Logger } from "../core/logger";
@@ -31,9 +31,40 @@ export class SettingsManager {
         };
     }
 
+    private async readSavedSettings(): Promise<unknown> {
+        const adapter = this.plugin.app.vault.adapter;
+        const pluginDirectory = this.plugin.manifest.dir;
+
+        if (!pluginDirectory) {
+            throw new Error(
+                "Не удалось определить каталог расширения Syncora."
+            );
+        }
+
+        const path = normalizePath(`${pluginDirectory}/data.json`);
+
+        if (!(await adapter.exists(path))) {
+            return undefined;
+        }
+
+        const content = await adapter.read(path);
+
+        try {
+            return JSON.parse(content);
+        } catch {
+            this.logger.error(
+                "Файл настроек содержит некорректный JSON."
+            );
+
+            throw new Error(
+                "Не удалось разобрать содержимое файла настроек Syncora."
+            );
+        }
+    }
+
     public async load(): Promise<void> {
         try {
-            const saved: unknown = await this.plugin.loadData();
+            const saved: unknown = await this.readSavedSettings();
 
             const migration = SettingsMigrator.migrate(
                 saved ?? this.createDefaultSettings(),
