@@ -132,4 +132,155 @@ describe("Резервное копирование настроек", () => {
 
         expect(await adapter.read(paths.backups)).toBe("TEST");
     });
+
+    it("Отклоняет резервную копию с повреждённым содержимым", async () => {
+        const { plugin, logger, adapter } =
+            await createSettingsEnvironment();
+
+        vi.spyOn(adapter, "read").mockResolvedValueOnce(
+            '{"corrupted": true}'
+        );
+
+        const backup = new SettingsBackup(plugin, logger);
+
+        await expect(
+            backup.create(DEFAULT_SETTINGS, 1, 2)
+        ).rejects.toThrow(
+            "Содержимое резервной копии не соответствует исходным данным."
+        );
+
+        expect(logger.error).toHaveBeenCalled();
+        expect(logger.info).not.toHaveBeenCalled();
+    });
+
+    it("Отклоняет резервную копию при ошибке контрольного чтения", async () => {
+        const { plugin, logger, adapter } =
+            await createSettingsEnvironment();
+
+        vi.spyOn(adapter, "read").mockRejectedValueOnce(
+            new Error("Искусственная ошибка чтения.")
+        );
+
+        const backup = new SettingsBackup(plugin, logger);
+
+        await expect(
+            backup.create(DEFAULT_SETTINGS, 1, 2)
+        ).rejects.toThrow("Искусственная ошибка чтения.");
+
+        expect(logger.error).toHaveBeenCalled();
+        expect(logger.info).not.toHaveBeenCalled();
+    });
+
+    it("Создаёт резервную копию через временный файл", async () => {
+        const { plugin, logger, adapter } =
+            await createSettingsEnvironment();
+
+        const write = vi.spyOn(adapter, "write");
+        const rename = vi.spyOn(adapter, "rename");
+
+        const backup = new SettingsBackup(plugin, logger);
+
+        const path = await backup.create(DEFAULT_SETTINGS, 1, 2);
+
+        expect(write).toHaveBeenCalledWith(
+            `${path}.tmp`,
+            JSON.stringify(DEFAULT_SETTINGS, null, 4)
+        );
+
+        expect(rename).toHaveBeenCalledWith(
+            `${path}.tmp`,
+            path
+        );
+
+        expect(await adapter.exists(path)).toBe(true);
+        expect(await adapter.exists(`${path}.tmp`)).toBe(false);
+    });
+
+    it("Не перезаписывает остатки предыдущей записи", async () => {
+        vi.useFakeTimers();
+
+        vi.setSystemTime(
+            new Date("2026-01-01T00:00:00.000Z")
+        );
+
+        const { plugin, logger, adapter, paths } =
+            await createSettingsEnvironment();
+
+        await adapter.mkdir(paths.backups);
+
+        const temporaryPath =
+            `${paths.backups}/settings-v1-to-v2-20260101T000000000Z.json.tmp`;
+
+        await adapter.write(temporaryPath, "TEST");
+
+        const backup = new SettingsBackup(plugin, logger);
+
+        const path = await backup.create(DEFAULT_SETTINGS, 1, 2);
+
+        expect(path).toMatch(/-1\.json$/);
+        expect(await adapter.read(temporaryPath)).toBe("TEST");
+    });
+
+    it("Удаляет временный файл при ошибке переименования", async () => {
+        const { plugin, logger, adapter } =
+            await createSettingsEnvironment();
+
+        const write = vi.spyOn(adapter, "write");
+
+        vi.spyOn(adapter, "rename").mockRejectedValueOnce(
+            new Error("Искусственная ошибка переименования.")
+        );
+
+        const backup = new SettingsBackup(plugin, logger);
+
+        await expect(
+            backup.create(DEFAULT_SETTINGS, 1, 2)
+        ).rejects.toThrow("Искусственная ошибка переименования.");
+
+        const temporaryPath = write.mock.calls[0]![0];
+        const path = temporaryPath.slice(0, -4);
+
+        expect(await adapter.exists(temporaryPath)).toBe(false);
+        expect(await adapter.exists(path)).toBe(false);
+        expect(logger.error).toHaveBeenCalled();
+        expect(logger.info).not.toHaveBeenCalled();
+    });
+
+    it("Сохраняет исходную ошибку при невозможности очистки временного файла", async () => {
+        const { plugin, logger, adapter } =
+            await createSettingsEnvironment();
+
+        const write = vi.spyOn(adapter, "write");
+
+        const originalError = new Error(
+            "Искусственная ошибка переименования."
+        );
+
+        vi.spyOn(adapter, "rename").mockRejectedValueOnce(
+            originalError
+        );
+
+        vi.spyOn(adapter, "remove").mockRejectedValueOnce(
+            new Error("Искусственная ошибка удаления.")
+        );
+
+        const backup = new SettingsBackup(plugin, logger);
+
+        await expect(
+            backup.create(DEFAULT_SETTINGS, 1, 2)
+        ).rejects.toBe(originalError);
+
+        const temporaryPath = write.mock.calls[0]![0];
+        const path = temporaryPath.slice(0, -4);
+
+        expect(await adapter.exists(temporaryPath)).toBe(true);
+        expect(await adapter.exists(path)).toBe(false);
+
+        expect(logger.warn).toHaveBeenCalledWith(
+            "Не удалось удалить временный файл резервной копии настроек."
+        );
+
+        expect(logger.error).toHaveBeenCalled();
+        expect(logger.info).not.toHaveBeenCalled();
+    });
 });

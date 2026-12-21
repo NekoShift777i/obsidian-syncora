@@ -64,7 +64,10 @@ export class SettingsBackup {
 
             let suffix = 1;
 
-            while (await adapter.exists(path)) {
+            while (
+                await adapter.exists(path)
+                || await adapter.exists(`${path}.tmp`)
+            ) {
                 path = normalizePath(
                     `${directory}/${baseName}-${suffix}.json`
                 );
@@ -72,7 +75,35 @@ export class SettingsBackup {
                 suffix++;
             }
 
-            await adapter.write(path, content);
+            const temporaryPath = `${path}.tmp`;
+
+            try {
+                await adapter.write(temporaryPath, content);
+
+                const writtenContent = await adapter.read(temporaryPath);
+
+                if (writtenContent !== content) {
+                    throw new Error(
+                        "Содержимое резервной копии не соответствует исходным данным."
+                    );
+                }
+
+                await adapter.rename(temporaryPath, path);
+            } catch (error) {
+                try {
+                    const stat = await adapter.stat(temporaryPath);
+
+                    if (stat?.type === "file") {
+                        await adapter.remove(temporaryPath);
+                    }
+                } catch {
+                    this.logger.warn(
+                        "Не удалось удалить временный файл резервной копии настроек."
+                    );
+                }
+
+                throw error;
+            }
 
             this.logger.info(
                 "Резервная копия настроек создана."

@@ -127,4 +127,55 @@ describe("Менеджер настроек: комплексная миграц
 
         expect(await adapter.read(paths.settings)).toBe(original);
     });
+
+    it("Прерывает миграцию при повреждении резервной копии", async () => {
+        const { manager, adapter, paths, logger } =
+            await createSettingsEnvironment();
+
+        const original = JSON.stringify({
+            ...DEFAULT_SETTINGS,
+            schemaVersion: 1
+        });
+
+        await adapter.write(paths.settings, original);
+
+        const originalWrite = adapter.write.bind(adapter);
+
+        vi.spyOn(adapter, "write").mockImplementation(
+            async (path, content) => {
+                if (
+                    path.startsWith(`${paths.backups}/`)
+                    && path.endsWith(".json.tmp")
+                ) {
+                    await originalWrite(path, "CORRUPTED");
+
+                    return;
+                }
+
+                await originalWrite(path, content);
+            }
+        );
+
+        await expect(
+            manager.load()
+        ).rejects.toThrow(
+            "Содержимое резервной копии не соответствует исходным данным."
+        );
+
+        const backupPath =
+            `${paths.backups}/settings-v1-to-v3-20260101T000000000Z.json`;
+
+        expect(await adapter.read(paths.settings)).toBe(original);
+
+        expect(await adapter.exists(backupPath)).toBe(false);
+        expect(await adapter.exists(`${backupPath}.tmp`)).toBe(false);
+
+        expect(await adapter.exists(paths.temporary)).toBe(false);
+        expect(await adapter.exists(paths.previous)).toBe(false);
+
+        expect(logger.error).toHaveBeenCalled();
+        expect(logger.info).not.toHaveBeenCalledWith(
+            "Миграция настроек с версии 1 на 3 успешно завершена."
+        );
+    });
 });
