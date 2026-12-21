@@ -9,6 +9,7 @@ import { SettingsBackup } from "./settings-backup";
 export class SettingsManager {
     private settings: SyncoraSettings;
     private readonly backup: SettingsBackup;
+    private operationQueue: Promise<void> = Promise.resolve();
 
     constructor(
         private readonly plugin: Plugin,
@@ -37,10 +38,7 @@ export class SettingsManager {
         return this.cloneSettings(DEFAULT_SETTINGS);
     }
 
-    private operationQueue: Promise<void> = Promise.resolve();
-
-    private async readSavedSettings(): Promise<unknown> {
-        const adapter = this.plugin.app.vault.adapter;
+    private getSettingsPath(): string {
         const pluginDirectory = this.plugin.manifest.dir;
 
         if (!pluginDirectory) {
@@ -49,7 +47,12 @@ export class SettingsManager {
             );
         }
 
-        const path = normalizePath(`${pluginDirectory}/data.json`);
+        return normalizePath(`${pluginDirectory}/data.json`);
+    }
+
+    private async readSavedSettings(): Promise<unknown> {
+        const adapter = this.plugin.app.vault.adapter;
+        const path = this.getSettingsPath();
 
         if (!(await adapter.exists(path))) {
             return undefined;
@@ -68,6 +71,25 @@ export class SettingsManager {
                 "Не удалось разобрать содержимое файла настроек Syncora."
             );
         }
+    }
+
+    private async writeSavedSettings(
+        settings: SyncoraSettings
+    ): Promise<void> {
+        const adapter = this.plugin.app.vault.adapter;
+        const path = this.getSettingsPath();
+
+        const stat = await adapter.stat(path);
+
+        if (stat?.type === "folder") {
+            throw new Error(
+                "По пути файла настроек обнаружен каталог."
+            );
+        }
+
+        const content = JSON.stringify(settings, null, 4);
+
+        await adapter.write(path, content);
     }
 
     public async load(): Promise<void> {
@@ -92,7 +114,7 @@ export class SettingsManager {
                     migration.toVersion
                 );
 
-                await this.plugin.saveData(validated);
+                await this.writeSavedSettings(validated);
 
                 this.logger.info(
                     `Миграция настроек с версии ${migration.fromVersion} на ${migration.toVersion} успешно завершена.`
@@ -138,7 +160,7 @@ export class SettingsManager {
             );
 
             try {
-                await this.plugin.saveData(validated);
+                await this.writeSavedSettings(validated);
             } catch (error) {
                 this.logger.error(
                     "Не удалось сохранить настройки."
@@ -203,20 +225,8 @@ export class SettingsManager {
         });
     }
 
-    public async save(): Promise<void> {
-        try {
-            await this.plugin.saveData(this.settings);
-
-            this.logger.debug("Настройки сохранены.");
-        } catch (error) {
-            this.logger.error("Не удалось сохранить настройки.");
-
-            throw error;
-        }
-    }
-
     public get(): SyncoraSettings {
-        return this.settings;
+        return this.cloneSettings(this.settings);
     }
 
     public async reset(): Promise<void> {
