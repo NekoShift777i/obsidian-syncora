@@ -4,6 +4,7 @@ import { SYNC_INTERVAL } from "../settings/constants";
 
 export class SyncoraSettingTab extends PluginSettingTab {
     private displayRevision = 0;
+    private lastSaveErrorNoticeAt = -Infinity;
 
     constructor(
         app: App,
@@ -208,9 +209,7 @@ export class SyncoraSettingTab extends PluginSettingTab {
             try {
                 await save(value);
             } catch {
-                new Notice(
-                    "Syncora: не удалось сохранить настройки."
-                );
+                this.showSaveError();
 
                 if (
                     displayRevision === this.displayRevision
@@ -229,5 +228,20 @@ export class SyncoraSettingTab extends PluginSettingTab {
                 onSuccess?.();
             }
         };
+    }
+
+    private showSaveError(): void {
+        const now = performance.now();
+
+        if (now - this.lastSaveErrorNoticeAt < 5000) {
+            return;
+        }
+
+        this.lastSaveErrorNoticeAt = now;
+
+        new Notice(
+            "Syncora: не удалось сохранить настройки.",
+            5000
+        );
     }
 }
