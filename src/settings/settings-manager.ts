@@ -492,4 +492,32 @@ export class SettingsManager {
             }
         });
     }
+
+    public listBackups(): Promise<string[]> {
+        if (!this.acceptingUpdates) {
+            return Promise.reject(
+                new Error("Менеджер настроек завершает работу.")
+            );
+        }
+
+        return this.enqueueOperation(() => {
+            return this.backup.list();
+        });
+    }
+
+    public createBackup(): Promise<string> {
+        if (!this.acceptingUpdates) {
+            return Promise.reject(
+                new Error("Менеджер настроек завершает работу.")
+            );
+        }
+
+        return this.enqueueOperation(() => {
+            return this.backup.create(
+                this.settings,
+                this.settings.schemaVersion,
+                this.settings.schemaVersion
+            );
+        });
+    }
 }

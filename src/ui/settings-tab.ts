@@ -1,6 +1,7 @@
 import { App, Notice, PluginSettingTab, Setting, ToggleComponent } from "obsidian";
 import type SyncoraPlugin from "../main";
 import { SYNC_INTERVAL } from "../settings/constants";
+import { SettingsRestoreModal } from "./settings-restore-modal";
 
 const SETTINGS_SAVE_DELAY = {
     SERVER_URL: 1500,
@@ -11,6 +12,8 @@ export class SyncoraSettingTab extends PluginSettingTab {
     private displayRevision = 0;
     private lastSaveErrorNoticeAt = -Infinity;
     private readonly pendingChanges = new Set<() => void>();
+    private restoreModal?: SettingsRestoreModal;
+    private restoreModalOpening = false;
 
     constructor(
         app: App,
@@ -20,6 +23,7 @@ export class SyncoraSettingTab extends PluginSettingTab {
     }
 
     display(): void {
+        this.restoreModal?.close();
         this.flushPendingChanges()
         const revision = ++this.displayRevision;
         const { containerEl } = this;
@@ -47,6 +51,7 @@ export class SyncoraSettingTab extends PluginSettingTab {
                 this.displaySyncSettings();
                 this.displayEncryptionSettings();
                 this.displayAdvancedSettings();
+                this.displayBackupSettings();
             });
     }
 
@@ -214,7 +219,35 @@ export class SyncoraSettingTab extends PluginSettingTab {
                 )));
     }
 
+    private displayBackupSettings(): void {
+        const revision = this.displayRevision;
+
+        new Setting(this.containerEl)
+            .setName("Резервное копирование")
+            .setHeading();
+
+        new Setting(this.containerEl)
+            .setName("Создание резервной копии")
+            .setDesc("Сохранить резервную копию текущих настроек расширения.")
+            .addButton(button => button
+                .setButtonText("Создать")
+                .onClick(() => this.runSettingsAction(
+                    revision,
+                    () => this.syncora.settingsManager.createBackup(),
+                    "Syncora: резервная копия настроек создана.",
+                    "Syncora: не удалось создать резервную копию настроек."
+                )));
+
+        new Setting(this.containerEl)
+            .setName("Восстановление настроек")
+            .setDesc("Восстановить настройки расширения из ранее созданной резервной копии.")
+            .addButton(button => button
+                .setButtonText("Восстановить")
+                .onClick(() => this.openRestoreModal(revision)));
+    }
+
     hide(): void {
+        this.restoreModal?.close();
         this.flushPendingChanges();
 
         this.displayRevision++;
@@ -284,6 +317,10 @@ export class SyncoraSettingTab extends PluginSettingTab {
         };
 
         return value => {
+            if (displayRevision !== this.displayRevision) {
+                return;
+            }
+
             const revision = ++changeRevision;
 
             if (delayMs <= 0) {
@@ -328,7 +365,92 @@ export class SyncoraSettingTab extends PluginSettingTab {
         }
     }
 
+    private async runSettingsAction(
+        expectedRevision: number,
+        action: () => Promise<unknown>,
+        successMessage: string,
+        errorMessage: string
+    ): Promise<void> {
+        if (expectedRevision !== this.displayRevision) {
+            return;
+        }
+
+        this.flushPendingChanges();
+
+        const revision = ++this.displayRevision;
+
+        this.containerEl.empty();
+
+        this.containerEl.createEl("p", {
+            text: "Выполняется операция с настройками..."
+        });
+
+        try {
+            await action();
+
+            new Notice(successMessage, 5000);
+        } catch {
+            new Notice(errorMessage, 5000);
+        } finally {
+            if (revision === this.displayRevision) {
+                this.display();
+            }
+        }
+    }
+
+    private async openRestoreModal(revision: number): Promise<void> {
+        if (
+            revision !== this.displayRevision
+            || this.restoreModal !== undefined
+            || this.restoreModalOpening
+        ) {
+            return;
+        }
+
+        this.restoreModalOpening = true;
+
+        try {
+            const backups = await this.syncora.settingsManager.listBackups();
+
+            if (revision !== this.displayRevision) {
+                return;
+            }
+
+            const modal = new SettingsRestoreModal(
+                this.syncora.app,
+                backups,
+                fileName => {
+                    void this.runSettingsAction(
+                        revision,
+                        () => this.syncora.settingsManager.restore(fileName),
+                        "Syncora: настройки восстановлены.",
+                        "Syncora: не удалось восстановить настройки."
+                    );
+                },
+                () => {
+                    if (this.restoreModal === modal) {
+                        this.restoreModal = undefined;
+                    }
+                }
+            );
+
+            this.restoreModal = modal;
+
+            modal.open();
+        } catch {
+            this.restoreModal = undefined;
+
+            new Notice(
+                "Syncora: не удалось получить список резервных копий.",
+                5000
+            );
+        } finally {
+            this.restoreModalOpening = false;
+        }
+    }
+
     public prepareForUnload(): void {
+        this.restoreModal?.close();
         this.flushPendingChanges();
 
         this.displayRevision++;

@@ -2,7 +2,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type SyncoraPlugin from "../src/main";
 import { SyncoraSettingTab } from "../src/ui/settings-tab";
 import {
+    ButtonComponent,
     MockContainer,
+    Modal,
     Notice,
     SliderComponent,
     TextComponent,
@@ -58,6 +60,9 @@ describe("Страница настроек: отложенное сохране
     });
 
     afterEach(() => {
+        for (const modal of [...Modal.opened]) {
+            modal.close();
+        }
         vi.clearAllTimers();
         vi.useRealTimers();
     });
@@ -205,6 +210,10 @@ describe("Страница настроек: обработка ошибок", (
     });
 
     afterEach(() => {
+        for (const modal of [...Modal.opened]) {
+            modal.close();
+        }
+
         vi.clearAllTimers();
         vi.useRealTimers();
     });
@@ -390,6 +399,264 @@ describe("Страница настроек: обработка ошибок", (
 
         expect(manager.get().connection.serverUrl).toBe(
             "https://sync.example.com"
+        );
+    });
+
+    it("Создаёт резервную копию через пользовательский интерфейс", async () => {
+        const { manager, getComponent } =
+            await createTabEnvironment();
+
+        const button = getComponent(
+            "Создание резервной копии",
+            ButtonComponent
+        );
+
+        await button.click();
+
+        await vi.advanceTimersByTimeAsync(0);
+
+        expect(await manager.listBackups()).toHaveLength(1);
+
+        expect(Notice.messages).toContain(
+            "Syncora: резервная копия настроек создана."
+        );
+    });
+
+    it("Сохраняет отложенные изменения перед резервным копированием", async () => {
+        const { manager, adapter, paths, getComponent } =
+            await createTabEnvironment();
+
+        getComponent("Адрес сервера", TextComponent)
+            .input("https://sync.example.com");
+
+        expect(manager.get().connection.serverUrl).toBe("");
+
+        await getComponent(
+            "Создание резервной копии",
+            ButtonComponent
+        ).click();
+
+        const backups = await manager.listBackups();
+
+        expect(backups).toHaveLength(1);
+
+        const saved = JSON.parse(
+            await adapter.read(`${paths.backups}/${backups[0]!}`)
+        );
+
+        expect(saved.connection.serverUrl).toBe(
+            "https://sync.example.com"
+        );
+    });
+
+    it("Отображает уведомление при ошибке резервного копирования", async () => {
+        const { manager, getComponent } =
+            await createTabEnvironment();
+
+        vi.spyOn(manager, "createBackup").mockRejectedValueOnce(
+            new Error("Искусственная ошибка резервного копирования.")
+        );
+
+        await getComponent(
+            "Создание резервной копии",
+            ButtonComponent
+        ).click();
+
+        await vi.advanceTimersByTimeAsync(0);
+
+        expect(Notice.messages).toContain(
+            "Syncora: не удалось создать резервную копию настроек."
+        );
+
+        expect(Notice.messages).not.toContain(
+            "Syncora: резервная копия настроек создана."
+        );
+
+        expect(
+            getComponent("Адрес сервера", TextComponent)
+        ).toBeDefined();
+    });
+
+    it("Игнорирует действия устаревших элементов управления", async () => {
+        const { manager, getComponent } =
+            await createTabEnvironment();
+
+        const text = getComponent(
+            "Адрес сервера",
+            TextComponent
+        );
+
+        const button = getComponent(
+            "Создание резервной копии",
+            ButtonComponent
+        );
+
+        await button.click();
+
+        await vi.advanceTimersByTimeAsync(0);
+
+        text.input("https://obsolete.example.com");
+
+        await button.click();
+
+        await vi.advanceTimersByTimeAsync(1500);
+        await manager.waitForPendingOperations();
+
+        expect(manager.get().connection.serverUrl).toBe("");
+        expect(await manager.listBackups()).toHaveLength(1);
+    });
+
+    it("Не отображает страницу повторно после её закрытия во время операции", async () => {
+        const { tab, container, manager, getComponent } =
+            await createTabEnvironment();
+
+        const button = getComponent(
+            "Создание резервной копии",
+            ButtonComponent
+        );
+
+        const operation = button.click();
+
+        tab.hide();
+
+        await operation;
+        await vi.advanceTimersByTimeAsync(0);
+
+        expect(container.settings).toHaveLength(0);
+        expect(await manager.listBackups()).toHaveLength(1);
+    });
+
+    it("Восстанавливает настройки через диалоговое окно", async () => {
+        const { manager, adapter, paths, getComponent } =
+            await createTabEnvironment();
+
+        await manager.setServerUrl("https://backup.example.com");
+
+        const backupPath = await manager.createBackup();
+
+        const text = getComponent(
+            "Адрес сервера",
+            TextComponent
+        );
+
+        text.input("https://pending.example.com");
+
+        await getComponent(
+            "Восстановление настроек",
+            ButtonComponent
+        ).click();
+
+        expect(Modal.opened).toHaveLength(1);
+
+        const modal = Modal.opened[0]!;
+
+        const button = modal.contentEl.settings
+            .flatMap(setting => setting.buttons)
+            .find(button => button.text === "Восстановить")!;
+
+        await button.click();
+
+        await manager.waitForPendingOperations();
+        await vi.advanceTimersByTimeAsync(1500);
+
+        expect(manager.get().connection.serverUrl).toBe(
+            "https://backup.example.com"
+        );
+
+        expect(
+            getComponent("Адрес сервера", TextComponent).value
+        ).toBe("https://backup.example.com");
+
+        const entries = await adapter.list(paths.backups);
+
+        const previousBackup = entries.files.find(
+            path => path !== backupPath
+        )!;
+
+        expect(
+            JSON.parse(await adapter.read(previousBackup))
+                .connection.serverUrl
+        ).toBe("https://pending.example.com");
+
+        expect(Modal.opened).toHaveLength(0);
+
+        expect(Notice.messages).toContain(
+            "Syncora: настройки восстановлены."
+        );
+    });
+
+    it("Не открывает несколько окон восстановления одновременно", async () => {
+        const { getComponent } = await createTabEnvironment();
+
+        const button = getComponent(
+            "Восстановление настроек",
+            ButtonComponent
+        );
+
+        await Promise.all([
+            button.click(),
+            button.click(),
+            button.click()
+        ]);
+
+        expect(Modal.opened).toHaveLength(1);
+
+        Modal.opened[0]!.close();
+
+        await button.click();
+
+        expect(Modal.opened).toHaveLength(1);
+    });
+
+    it("Закрывает окно восстановления при закрытии настроек", async () => {
+        const { tab, getComponent } =
+            await createTabEnvironment();
+
+        await getComponent(
+            "Восстановление настроек",
+            ButtonComponent
+        ).click();
+
+        expect(Modal.opened).toHaveLength(1);
+
+        tab.hide();
+
+        expect(Modal.opened).toHaveLength(0);
+    });
+
+    it("Не открывает окно после закрытия страницы настроек", async () => {
+        const { tab, getComponent } =
+            await createTabEnvironment();
+
+        const opening = getComponent(
+            "Восстановление настроек",
+            ButtonComponent
+        ).click();
+
+        tab.hide();
+
+        await opening;
+
+        expect(Modal.opened).toHaveLength(0);
+    });
+
+    it("Отображает уведомление при ошибке получения резервных копий", async () => {
+        const { manager, getComponent } =
+            await createTabEnvironment();
+
+        vi.spyOn(manager, "listBackups").mockRejectedValueOnce(
+            new Error("Искусственная ошибка чтения каталога.")
+        );
+
+        await getComponent(
+            "Восстановление настроек",
+            ButtonComponent
+        ).click();
+
+        expect(Modal.opened).toHaveLength(0);
+
+        expect(Notice.messages).toContain(
+            "Syncora: не удалось получить список резервных копий."
         );
     });
 });

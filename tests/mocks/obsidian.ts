@@ -5,12 +5,12 @@ export function normalizePath(path: string): string {
         .replace(/^\/|\/$/g, "");
 }
 
-export class App {}
+export class App { }
 
 class ValueComponent<T> {
     private handler?: (value: T) => unknown;
 
-    constructor(public value: T) {}
+    constructor(public value: T) { }
 
     setValue(value: T): this {
         this.value = value;
@@ -65,6 +65,49 @@ export class SliderComponent extends ValueComponent<number> {
     }
 }
 
+export class ButtonComponent {
+    text = "";
+    warning = false;
+
+    private handler?: () => unknown;
+
+    setButtonText(text: string): this {
+        this.text = text;
+
+        return this;
+    }
+
+    setWarning(): this {
+        this.warning = true;
+
+        return this;
+    }
+
+    onClick(handler: () => unknown): this {
+        this.handler = handler;
+
+        return this;
+    }
+
+    async click(): Promise<void> {
+        await this.handler?.();
+    }
+}
+
+export class DropdownComponent extends ValueComponent<string> {
+    readonly options = new Map<string, string>();
+
+    constructor() {
+        super("");
+    }
+
+    addOption(value: string, label: string): this {
+        this.options.set(value, label);
+
+        return this;
+    }
+}
+
 export class MockContainer {
     readonly settings: Setting[] = [];
     readonly paragraphs: string[] = [];
@@ -84,24 +127,58 @@ export class MockContainer {
     }
 }
 
+export class Modal {
+    static readonly opened: Modal[] = [];
+
+    readonly contentEl = new MockContainer();
+
+    constructor(
+        public readonly app: unknown
+    ) { }
+
+    open(): void {
+        Modal.opened.push(this);
+
+        this.onOpen();
+    }
+
+    close(): void {
+        const index = Modal.opened.indexOf(this);
+
+        if (index !== -1) {
+            Modal.opened.splice(index, 1);
+        }
+
+        this.onClose();
+    }
+
+    onOpen(): void { }
+
+    onClose(): void { }
+}
+
 export class PluginSettingTab {
     readonly containerEl = new MockContainer();
 
     constructor(
         _app: unknown,
         _plugin: unknown
-    ) {}
+    ) { }
 
-    hide(): void {}
+    hide(): void { }
 }
 
 export class Setting {
     name = "";
 
+    readonly buttons: ButtonComponent[] = [];
+
     component?:
         | TextComponent
         | ToggleComponent
-        | SliderComponent;
+        | SliderComponent
+        | ButtonComponent
+        | DropdownComponent;
 
     constructor(container: MockContainer) {
         container.settings.push(this);
@@ -147,6 +224,26 @@ export class Setting {
 
         return this;
     }
+
+    addButton(callback: (component: ButtonComponent) => unknown): this {
+        const component = new ButtonComponent();
+
+        this.component = component;
+        this.buttons.push(component);
+
+        callback(component);
+
+        return this;
+    }
+
+    addDropdown(callback: (component: DropdownComponent) => unknown): this {
+        const component = new DropdownComponent();
+
+        this.component = component;
+        callback(component);
+
+        return this;
+    }
 }
 
 export class Notice {
@@ -166,7 +263,7 @@ export class Plugin {
     constructor(
         public readonly app: unknown,
         public readonly manifest: unknown
-    ) {}
+    ) { }
 
     addSettingTab(tab: PluginSettingTab): void {
         this.registeredTabs.push(tab);
