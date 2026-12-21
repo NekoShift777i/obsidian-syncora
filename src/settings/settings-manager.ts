@@ -36,7 +36,7 @@ export class SettingsManager {
             const saved: unknown = await this.plugin.loadData();
 
             const migration = SettingsMigrator.migrate(
-                saved,
+                saved ?? this.createDefaultSettings(),
                 this.logger
             );
 
