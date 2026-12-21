@@ -178,4 +178,74 @@ describe("Менеджер настроек: комплексная миграц
             "Миграция настроек с версии 1 на 3 успешно завершена."
         );
     });
+
+    it("Мигрирует резервную копию старой версии при восстановлении", async () => {
+        const { manager, adapter, paths } =
+            await createSettingsEnvironment();
+
+        await manager.load();
+
+        const original = {
+            ...structuredClone(DEFAULT_SETTINGS),
+            schemaVersion: 1
+        };
+
+        original.encryption.enabled = false;
+
+        const fileName =
+            "settings-v1-to-v3-20260101T000000000Z.json";
+
+        const backupPath = `${paths.backups}/${fileName}`;
+
+        const content = JSON.stringify(original);
+
+        await adapter.mkdir(paths.backups);
+        await adapter.write(backupPath, content);
+
+        await manager.restore(fileName);
+
+        expect(manager.get().schemaVersion).toBe(3);
+        expect(manager.get().encryption.enabled).toBe(true);
+
+        expect(
+            JSON.parse(await adapter.read(paths.settings))
+        ).toEqual(manager.get());
+
+        expect(await adapter.read(backupPath)).toBe(content);
+    });
+
+    it("Прерывает восстановление при отсутствии необходимой миграции", async () => {
+        const { manager, adapter, paths } =
+            await createSettingsEnvironment();
+
+        await manager.load();
+        await manager.setDebugMode(true);
+
+        const current = manager.get();
+        const saved = await adapter.read(paths.settings);
+
+        const original = {
+            ...structuredClone(DEFAULT_SETTINGS),
+            schemaVersion: 1
+        };
+
+        const fileName =
+            "settings-v1-to-v3-20260101T000000000Z.json";
+
+        await adapter.mkdir(paths.backups);
+
+        await adapter.write(
+            `${paths.backups}/${fileName}`,
+            JSON.stringify(original)
+        );
+
+        migrations.length = 0;
+
+        await expect(
+            manager.restore(fileName)
+        ).rejects.toThrow();
+
+        expect(manager.get()).toEqual(current);
+        expect(await adapter.read(paths.settings)).toBe(saved);
+    });
 });

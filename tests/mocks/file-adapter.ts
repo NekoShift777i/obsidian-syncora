@@ -4,13 +4,13 @@ type Entry = {
     ctime: number;
     mtime: number;
 } & (
-    { type: "file"; content: string; }
-    | { type: "folder"; }
-);
+        { type: "file"; content: string; }
+        | { type: "folder"; }
+    );
 
 export class MemoryFileAdapter implements Pick<
     DataAdapter,
-    "exists" | "stat" | "read" | "write" | "rename" | "remove" | "mkdir"
+    "exists" | "stat" | "read" | "write" | "rename" | "remove" | "mkdir" | "list"
 > {
     private readonly entries = new Map<string, Entry>();
     private clock = 0;
@@ -118,5 +118,38 @@ export class MemoryFileAdapter implements Pick<
             ctime: timestamp,
             mtime: timestamp
         });
+    }
+
+    async list(path: string): Promise<{
+        files: string[];
+        folders: string[];
+    }> {
+        if (this.entries.get(path)?.type !== "folder") {
+            throw new Error(`Каталог отсутствует: ${path}`);
+        }
+
+        const files: string[] = [];
+        const folders: string[] = [];
+        const prefix = `${path}/`;
+
+        for (const [entryPath, entry] of this.entries) {
+            if (!entryPath.startsWith(prefix)) {
+                continue;
+            }
+
+            const relativePath = entryPath.slice(prefix.length);
+
+            if (relativePath.includes("/")) {
+                continue;
+            }
+
+            if (entry.type === "file") {
+                files.push(entryPath);
+            } else {
+                folders.push(entryPath);
+            }
+        }
+
+        return { files, folders };
     }
 }

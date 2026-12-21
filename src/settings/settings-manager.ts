@@ -447,4 +447,49 @@ export class SettingsManager {
             "Настройки сброшены до значений по умолчанию."
         );
     }
+
+    public restore(fileName: string): Promise<void> {
+        if (!this.acceptingUpdates) {
+            return Promise.reject(
+                new Error("Менеджер настроек завершает работу.")
+            );
+        }
+
+        return this.enqueueOperation(async () => {
+            try {
+                const saved = await this.backup.read(fileName);
+
+                const migration = SettingsMigrator.migrate(
+                    saved,
+                    this.logger
+                );
+
+                const validated = SettingsValidator.validate(
+                    migration.data,
+                    this.logger,
+                    "strict"
+                );
+
+                await this.backup.create(
+                    this.settings,
+                    this.settings.schemaVersion,
+                    this.settings.schemaVersion
+                );
+
+                await this.writeSavedSettings(validated);
+
+                this.settings = validated;
+
+                this.logger.info(
+                    "Настройки восстановлены из резервной копии."
+                );
+            } catch (error) {
+                this.logger.error(
+                    "Не удалось восстановить настройки из резервной копии."
+                );
+
+                throw error;
+            }
+        });
+    }
 }

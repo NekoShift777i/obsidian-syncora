@@ -122,4 +122,84 @@ export class SettingsBackup {
             throw error;
         }
     }
+
+    private isBackupFileName(fileName: string): boolean {
+        const pattern =
+            /^settings-v\d+-to-v\d+-\d{8}T\d{9}Z(?:-[1-9]\d*)?\.json$/;
+
+        return fileName.match(pattern)?.[0] === fileName;
+    }
+
+    public async read(fileName: string): Promise<unknown> {
+        try {
+            if (!this.isBackupFileName(fileName)) {
+                throw new Error(
+                    "Недопустимое имя файла резервной копии настроек."
+                );
+            }
+
+            const adapter = this.plugin.app.vault.adapter;
+
+            const path = normalizePath(
+                `${this.getBackupDirectory()}/${fileName}`
+            );
+
+            const stat = await adapter.stat(path);
+
+            if (stat?.type !== "file") {
+                throw new Error(
+                    "Файл резервной копии настроек не найден."
+                );
+            }
+
+            const content = await adapter.read(path);
+
+            try {
+                return JSON.parse(content) as unknown;
+            } catch {
+                throw new Error(
+                    "Резервная копия настроек содержит некорректный JSON."
+                );
+            }
+        } catch (error) {
+            this.logger.error(
+                "Не удалось прочитать резервную копию настроек."
+            );
+
+            throw error;
+        }
+    }
+
+    public async list(): Promise<string[]> {
+        try {
+            const adapter = this.plugin.app.vault.adapter;
+            const directory = this.getBackupDirectory();
+
+            const stat = await adapter.stat(directory);
+
+            if (!stat) {
+                return [];
+            }
+
+            if (stat.type !== "folder") {
+                throw new Error(
+                    "Каталог резервных копий настроек недоступен."
+                );
+            }
+
+            const entries = await adapter.list(directory);
+
+            return entries.files
+                .filter(path => path.startsWith(`${directory}/`))
+                .map(path => path.slice(directory.length + 1))
+                .filter(fileName => this.isBackupFileName(fileName))
+                .sort();
+        } catch (error) {
+            this.logger.error(
+                "Не удалось получить список резервных копий настроек."
+            );
+
+            throw error;
+        }
+    }
 }

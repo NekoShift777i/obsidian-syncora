@@ -283,4 +283,187 @@ describe("Резервное копирование настроек", () => {
         expect(logger.error).toHaveBeenCalled();
         expect(logger.info).not.toHaveBeenCalled();
     });
+
+    it("Читает ранее созданную резервную копию", async () => {
+        const { plugin, logger } =
+            await createSettingsEnvironment();
+
+        const backup = new SettingsBackup(plugin, logger);
+
+        const path = await backup.create(DEFAULT_SETTINGS, 1, 2);
+        const fileName = path.split("/").pop()!;
+
+        expect(await backup.read(fileName)).toEqual(
+            DEFAULT_SETTINGS
+        );
+    });
+
+    it.each([
+        "../data.json",
+        "data.json",
+        "settings-v1-to-v2-20260101T000000000Z.json.tmp",
+        "/settings-v1-to-v2-20260101T000000000Z.json",
+        ""
+    ])("Отклоняет недопустимое имя резервной копии: %s", async fileName => {
+        const { plugin, logger, adapter } =
+            await createSettingsEnvironment();
+
+        const read = vi.spyOn(adapter, "read");
+
+        const backup = new SettingsBackup(plugin, logger);
+
+        await expect(
+            backup.read(fileName)
+        ).rejects.toThrow(
+            "Недопустимое имя файла резервной копии настроек."
+        );
+
+        expect(read).not.toHaveBeenCalled();
+    });
+
+    it("Отклоняет отсутствующую резервную копию", async () => {
+        const { plugin, logger } =
+            await createSettingsEnvironment();
+
+        const backup = new SettingsBackup(plugin, logger);
+
+        await expect(
+            backup.read("settings-v1-to-v2-20260101T000000000Z.json")
+        ).rejects.toThrow(
+            "Файл резервной копии настроек не найден."
+        );
+    });
+
+    it("Отклоняет резервную копию с повреждённым JSON", async () => {
+        const { plugin, logger, adapter, paths } =
+            await createSettingsEnvironment();
+
+        const fileName =
+            "settings-v1-to-v2-20260101T000000000Z.json";
+
+        await adapter.mkdir(paths.backups);
+
+        await adapter.write(
+            `${paths.backups}/${fileName}`,
+            "CORRUPTED"
+        );
+
+        const backup = new SettingsBackup(plugin, logger);
+
+        await expect(
+            backup.read(fileName)
+        ).rejects.toThrow(
+            "Резервная копия настроек содержит некорректный JSON."
+        );
+
+        expect(logger.error).toHaveBeenCalled();
+    });
+
+    it("Возвращает пустой список при отсутствии каталога резервных копий", async () => {
+        const { plugin, logger } =
+            await createSettingsEnvironment();
+
+        const backup = new SettingsBackup(plugin, logger);
+
+        expect(await backup.list()).toEqual([]);
+    });
+
+    it("Возвращает пустой список при отсутствии резервных копий", async () => {
+        const { plugin, logger, adapter, paths } =
+            await createSettingsEnvironment();
+
+        await adapter.mkdir(paths.backups);
+
+        const backup = new SettingsBackup(plugin, logger);
+
+        expect(await backup.list()).toEqual([]);
+    });
+
+    it("Возвращает отсортированный список резервных копий", async () => {
+        const { plugin, logger, adapter, paths } =
+            await createSettingsEnvironment();
+
+        await adapter.mkdir(paths.backups);
+
+        const first = "settings-v1-to-v2-20260101T000000000Z.json";
+        const second = "settings-v1-to-v2-20260102T000000000Z.json";
+
+        await adapter.write(`${paths.backups}/${second}`, "{}");
+        await adapter.write(`${paths.backups}/${first}`, "{}");
+
+        const backup = new SettingsBackup(plugin, logger);
+
+        expect(await backup.list()).toEqual([
+            first,
+            second
+        ]);
+    });
+
+    it("Исключает временные файлы, посторонние файлы и каталоги", async () => {
+        const { plugin, logger, adapter, paths } =
+            await createSettingsEnvironment();
+
+        await adapter.mkdir(paths.backups);
+
+        const valid = "settings-v1-to-v2-20260101T000000000Z.json";
+
+        await adapter.write(`${paths.backups}/${valid}`, "{}");
+        await adapter.write(`${paths.backups}/${valid}.tmp`, "{}");
+        await adapter.write(`${paths.backups}/data.json`, "{}");
+        await adapter.write(`${paths.backups}/readme.txt`, "TEST");
+
+        await adapter.mkdir(
+            `${paths.backups}/settings-v1-to-v2-20260102T000000000Z.json`
+        );
+
+        await adapter.mkdir(`${paths.backups}/nested`);
+
+        await adapter.write(
+            `${paths.backups}/nested/${valid}`,
+            "{}"
+        );
+
+        const backup = new SettingsBackup(plugin, logger);
+
+        expect(await backup.list()).toEqual([valid]);
+    });
+
+    it("Отклоняет файл вместо каталога резервных копий", async () => {
+        const { plugin, logger, adapter, paths } =
+            await createSettingsEnvironment();
+
+        await adapter.write(paths.backups, "TEST");
+
+        const backup = new SettingsBackup(plugin, logger);
+
+        await expect(
+            backup.list()
+        ).rejects.toThrow(
+            "Каталог резервных копий настроек недоступен."
+        );
+
+        expect(await adapter.read(paths.backups)).toBe("TEST");
+        expect(logger.error).toHaveBeenCalled();
+    });
+
+    it("Обрабатывает ошибку получения списка файлов", async () => {
+        const { plugin, logger, adapter, paths } =
+            await createSettingsEnvironment();
+
+        await adapter.mkdir(paths.backups);
+
+        const error = new Error(
+            "Искусственная ошибка чтения каталога."
+        );
+
+        vi.spyOn(adapter, "list").mockRejectedValueOnce(error);
+
+        const backup = new SettingsBackup(plugin, logger);
+
+        await expect(
+            backup.list()
+        ).rejects.toBe(error);
+
+        expect(logger.error).toHaveBeenCalled();
+    });
 });
