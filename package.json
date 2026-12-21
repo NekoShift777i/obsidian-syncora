@@ -9,7 +9,10 @@
     "dev": "node esbuild.config.mjs",
     "build": "tsc --noEmit && node esbuild.config.mjs --production",
     "typecheck": "tsc --noEmit",
-    "deploy": "npm run build && node scripts/deploy.mjs"
+    "deploy": "npm run build && node scripts/deploy.mjs",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:typecheck": "tsc -p tsconfig.tests.json --noEmit"
   },
   "keywords": [
     "obsidian",
@@ -25,8 +28,10 @@
   },
   "license": "UNLICENSED",
   "devDependencies": {
+    "@types/node": "^26.6.12",
     "esbuild": "^0.28.2",
     "obsidian": "1.14.4",
-    "typescript": "^7.0.2"
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
   }
 }
