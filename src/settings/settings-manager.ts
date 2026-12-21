@@ -59,6 +59,14 @@ export class SettingsManager {
         return normalizePath(`${pluginDirectory}/data.json`);
     }
 
+    private getTemporarySettingsPath(): string {
+        return `${this.getSettingsPath()}.tmp`;
+    }
+
+    private getPreviousSettingsPath(): string {
+        return `${this.getSettingsPath()}.previous`;
+    }
+
     private async readSavedSettings(): Promise<unknown> {
         const adapter = this.plugin.app.vault.adapter;
         const path = this.getSettingsPath();
@@ -86,7 +94,12 @@ export class SettingsManager {
         settings: SyncoraSettings
     ): Promise<boolean> {
         const adapter = this.plugin.app.vault.adapter;
+
         const path = this.getSettingsPath();
+        const temporaryPath = this.getTemporarySettingsPath();
+        const previousPath = this.getPreviousSettingsPath();
+
+        await this.recoverInterruptedWrite();
 
         const stat = await adapter.stat(path);
 
@@ -107,9 +120,116 @@ export class SettingsManager {
             }
         }
 
-        await adapter.write(path, content);
+        if (await adapter.exists(previousPath)) {
+            throw new Error(
+                "Обнаружена предыдущая копия настроек. Необходимо завершить восстановление."
+            );
+        }
+
+        await adapter.write(temporaryPath, content);
+
+        const writtenContent = await adapter.read(temporaryPath);
+
+        if (writtenContent !== content) {
+            throw new Error(
+                "Содержимое временного файла настроек не соответствует исходным данным."
+            );
+        }
+
+        try {
+            if (stat?.type === "file") {
+                await adapter.rename(path, previousPath);
+            }
+
+            await adapter.rename(temporaryPath, path);
+
+            const savedContent = await adapter.read(path);
+
+            if (savedContent !== content) {
+                throw new Error(
+                    "Не удалось подтвердить корректность записанных настроек."
+                );
+            }
+        } catch (error) {
+            try {
+                await this.recoverInterruptedWrite();
+            } catch {
+                this.logger.error(
+                    "Не удалось восстановить предыдущий файл настроек."
+                );
+            }
+
+            throw error;
+        }
+
+        try {
+            await this.cleanupWriteArtifacts();
+        } catch {
+            this.logger.warn(
+                "Настройки сохранены, но не удалось удалить вспомогательные файлы."
+            );
+        }
 
         return true;
+    }
+
+    private async recoverInterruptedWrite(): Promise<void> {
+        const adapter = this.plugin.app.vault.adapter;
+
+        const path = this.getSettingsPath();
+        const temporaryPath = this.getTemporarySettingsPath();
+        const previousPath = this.getPreviousSettingsPath();
+
+        const stat = await adapter.stat(path);
+        const temporaryStat = await adapter.stat(temporaryPath);
+        const previousStat = await adapter.stat(previousPath);
+
+        if (
+            stat?.type === "folder"
+            || temporaryStat?.type === "folder"
+            || previousStat?.type === "folder"
+        ) {
+            throw new Error(
+                "По одному из путей файлов настроек обнаружен каталог."
+            );
+        }
+
+        if (!stat && previousStat?.type === "file") {
+            await adapter.rename(previousPath, path);
+
+            this.logger.warn(
+                "Обнаружена прерванная запись. Предыдущий файл настроек восстановлен."
+            );
+        }
+    }
+
+    private async cleanupWriteArtifacts(): Promise<void> {
+        const adapter = this.plugin.app.vault.adapter;
+
+        const paths = [
+            this.getTemporarySettingsPath(),
+            this.getPreviousSettingsPath()
+        ];
+
+        for (const path of paths) {
+            const stat = await adapter.stat(path);
+
+            if (!stat) {
+                continue;
+            }
+
+            if (stat.type !== "file") {
+                throw new Error(
+                    "Не удалось очистить временные файлы настроек."
+                );
+            }
+
+            await adapter.remove(path);
+
+            this.logger.debug(
+                `Удалён временный файл настроек: ${path}`
+            );
+        }
     }
 
     public async load(): Promise<void> {
@@ -120,6 +240,7 @@ export class SettingsManager {
             if (pending) {
                 await pending;
             }
+            await this.recoverInterruptedWrite();
             const saved: unknown = await this.readSavedSettings();
 
             const migration = SettingsMigrator.migrate(
@@ -132,6 +253,14 @@ export class SettingsManager {
                 this.logger,
                 "strict"
             );
+
+            try {
+                await this.cleanupWriteArtifacts();
+            } catch {
+                this.logger.warn(
+                    "Не удалось удалить остатки прерванной записи настроек."
+                );
+            }
 
             if (migration.migrated) {
                 await this.backup.create(

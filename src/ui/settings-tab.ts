@@ -20,6 +20,7 @@ export class SyncoraSettingTab extends PluginSettingTab {
     }
 
     display(): void {
+        this.flushPendingChanges()
         const revision = ++this.displayRevision;
         const { containerEl } = this;
 
