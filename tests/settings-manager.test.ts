@@ -616,4 +616,179 @@ describe("Менеджер настроек: восстановление при
             type: "folder"
         });
     });
+
+    it("Сохраняет предыдущую копию при основном файле со значением null", async () => {
+        const { manager, adapter, paths } =
+            await createSettingsEnvironment();
+
+        const settings = structuredClone(DEFAULT_SETTINGS);
+
+        settings.encryption.enabled = true;
+
+        const previous = JSON.stringify(settings);
+
+        await adapter.write(paths.settings, "null");
+        await adapter.write(paths.previous, previous);
+
+        await expect(manager.load()).rejects.toThrow();
+
+        expect(await adapter.read(paths.previous)).toBe(previous);
+    });
+
+    it("Загружает настройки по умолчанию из null при отсутствии предыдущей копии", async () => {
+        const { manager, adapter, paths } =
+            await createSettingsEnvironment();
+
+        await adapter.write(paths.settings, "null");
+
+        await manager.load();
+
+        expect(manager.get()).toEqual(DEFAULT_SETTINGS);
+    });
+
+    describe("Менеджер настроек: выгрузка и повторная загрузка", () => {
+        it("Завершает ожидающие операции после выгрузки", async () => {
+            const { manager, adapter, paths } =
+                await createSettingsEnvironment();
+
+            await manager.load();
+
+            const operations = [
+                manager.setEncryptionEnabled(true),
+                manager.setSyncInterval(600),
+                manager.setDebugMode(true)
+            ];
+
+            manager.prepareForUnload();
+
+            await Promise.all(operations);
+
+            const saved = JSON.parse(
+                await adapter.read(paths.settings)
+            );
+
+            expect(saved.encryption.enabled).toBe(true);
+            expect(saved.sync.syncInterval).toBe(600);
+            expect(saved.advanced.debugMode).toBe(true);
+        });
+
+        it("Запрещает новые операции после выгрузки", async () => {
+            const { manager, adapter } =
+                await createSettingsEnvironment();
+
+            await manager.load();
+
+            const write = vi.spyOn(adapter, "write");
+
+            manager.prepareForUnload();
+
+            await expect(
+                manager.setEncryptionEnabled(true)
+            ).rejects.toThrow("Менеджер настроек завершает работу.");
+
+            expect(write).not.toHaveBeenCalled();
+        });
+
+        it("Ожидает завершения записи предыдущего экземпляра", async () => {
+            const { manager, adapter, createManager } =
+                await createSettingsEnvironment();
+
+            await manager.load();
+            await manager.setEncryptionEnabled(false);
+
+            let release!: () => void;
+            let signalStarted!: () => void;
+
+            const gate = new Promise<void>(resolve => {
+                release = resolve;
+            });
+
+            const started = new Promise<void>(resolve => {
+                signalStarted = resolve;
+            });
+
+            const originalWrite = adapter.write.bind(adapter);
+
+            vi.spyOn(adapter, "write").mockImplementationOnce(
+                async (path, content) => {
+                    signalStarted();
+
+                    await gate;
+                    await originalWrite(path, content);
+                }
+            );
+
+            const saving = manager.setEncryptionEnabled(true);
+
+            await started;
+
+            manager.prepareForUnload();
+
+            const next = createManager();
+
+            let loaded = false;
+
+            const loading = next.load().then(() => {
+                loaded = true;
+            });
+
+            await Promise.resolve();
+
+            expect(loaded).toBe(false);
+
+            release();
+
+            await Promise.all([saving, loading]);
+
+            expect(loaded).toBe(true);
+            expect(next.get().encryption.enabled).toBe(true);
+        });
+
+        it("Не блокирует загрузку после ошибки предыдущего экземпляра", async () => {
+            const { manager, adapter, createManager } =
+                await createSettingsEnvironment();
+
+            await manager.load();
+            await manager.setEncryptionEnabled(false);
+
+            vi.spyOn(adapter, "write").mockRejectedValueOnce(
+                new Error("Искусственная ошибка записи.")
+            );
+
+            const saving = manager.setEncryptionEnabled(true);
+
+            const failure = expect(saving).rejects.toThrow();
+
+            manager.prepareForUnload();
+
+            const next = createManager();
+
+            await next.load();
+            await failure;
+
+            expect(next.get().encryption.enabled).toBe(false);
+        });
+
+        it("Удаляет временную ссылку на очередь предыдущего экземпляра", async () => {
+            const { manager, plugin, createManager } =
+                await createSettingsEnvironment();
+
+            await manager.load();
+
+            const saving = manager.setEncryptionEnabled(true);
+
+            manager.prepareForUnload();
+
+            const next = createManager();
+
+            await next.load();
+            await saving;
+
+            const key = Symbol.for(
+                "syncora.pendingSettingsOperations"
+            );
+
+            expect(Reflect.has(plugin.app, key)).toBe(false);
+        });
+    });
 });

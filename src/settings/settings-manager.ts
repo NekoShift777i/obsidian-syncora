@@ -243,6 +243,17 @@ export class SettingsManager {
             await this.recoverInterruptedWrite();
             const saved: unknown = await this.readSavedSettings();
 
+            if (
+                saved === null
+                && await this.plugin.app.vault.adapter.exists(
+                    this.getPreviousSettingsPath()
+                )
+            ) {
+                throw new Error(
+                    "Основной файл настроек содержит null при наличии предыдущей копии."
+                );
+            }
+
             const migration = SettingsMigrator.migrate(
                 saved ?? this.createDefaultSettings(),
                 this.logger

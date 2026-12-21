@@ -12,7 +12,8 @@
     "deploy": "npm run build && node scripts/deploy.mjs",
     "test": "vitest run",
     "test:watch": "vitest",
-    "test:typecheck": "tsc -p tsconfig.tests.json --noEmit"
+    "test:typecheck": "tsc -p tsconfig.tests.json --noEmit",
+    "test:coverage": "vitest run --coverage"
   },
   "keywords": [
     "obsidian",
@@ -29,6 +30,7 @@
   "license": "UNLICENSED",
   "devDependencies": {
     "@types/node": "^26.6.12",
+    "@vitest/coverage-v8": "^5.1.2",
     "esbuild": "^0.28.2",
     "obsidian": "1.14.4",
     "typescript": "^7.0.2",

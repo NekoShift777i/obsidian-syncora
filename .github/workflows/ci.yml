@@ -1,0 +1,35 @@
+name: Syncora CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Проверка Syncora
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Получение исходного кода
+        uses: actions/checkout@v7
+
+      - name: Подготовка Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: "26"
+          cache: npm
+
+      - name: Установка зависимостей
+        run: npm ci
+
+      - name: Проверка типов тестов
+        run: npm run test:typecheck
+
+      - name: Выполнение тестов и проверка покрытия
+        run: npm run test:coverage
+
+      - name: Сборка расширения
+        run: npm run build
